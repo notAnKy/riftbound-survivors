@@ -3,7 +3,7 @@
 The project itself is licensed **GPL-3.0** (see `LICENSE` at the repository
 root). Everything below is about the assets specifically: what is original and
 therefore covered by that licence, and what came from elsewhere and keeps its
-own. Both of the third-party licences here are GPL-compatible.
+own. What is left of it is CC0, which is GPL-compatible.
 
 Two lists. What ships in the build, and what used to and no longer does — the
 second matters because a licence that lapsed by removing the art comes straight
@@ -14,33 +14,21 @@ back if the art ever returns.
 All of it original, generated from shapes by scripts checked in beside it. No
 licence obligation, no attribution owed, nothing to keep track of.
 
-| What | Count | Generator |
-| --- | --- | --- |
-| Characters, enemies, bosses (body and face) | 21 | `tests/draw_actors.gd` |
-| Props, splats, shadow, foot | all | `tests/draw_actors.gd` |
-| Weapon and item icons, particle atlas | all | `tests/draw_icons.gd` |
-| Ground, sky, portal, post effects | all | `shaders/` |
+| What | Generator |
+| --- | --- |
+| Slimes, enemies, bosses (body and face) | `tests/draw_actors.gd` |
+| Trees, rocks, grass, everything that grows | `tests/draw_world.gd` |
+| Weapon, item and HUD icons, particle atlas | `tests/draw_icons.gd` |
+| Lettering: `Slimehand.ttf`, `Slimehand-Marker.ttf` | `tests/art/make_font.py` |
+| Ground, screen effects | `shaders/` |
 
 **Every image in the game is in this table.** `assets/sprites/` and
 `assets/icons/` contain nothing else.
 
 ## Still third-party, and still shipping
 
-**This is what stops the build being entirely original work.** It is all
-audio and typefaces; none of it is art.
-
-## Fonts
-
-- **Orbitron** (headings) and **Rajdhani** (UI text), both from Google Fonts.
-- License: **SIL Open Font License 1.1** — full text kept beside the fonts in
-  `assets/fonts/OFL-Orbitron.txt` and `assets/fonts/OFL-Rajdhani.txt`.
-
-
-**The OFL is not optional.** Unlike CC0, the SIL Open Font License *requires*
-that the licence and copyright notice travel with the font wherever it goes. The
-two `OFL-*.txt` files in `assets/fonts/` are that notice. Deleting them while
-still shipping the `.ttf` files would breach the licence — so they stay for as
-long as the fonts do. Replacing the fonts is the only way to remove them.
+**This is what stops the build being entirely original work.** It is all audio;
+none of it is art or type.
 
 ## Kenney — sound effects
 

@@ -43,7 +43,7 @@ const LABELS := {
 	"pickup_radius": "Pickup Range",
 	"knockback": "Knockback",
 	"slow": "Slow",
-	"cooldowns": "Dash & Nova Rate",
+	"cooldowns": "Dash & Stomp Rate",
 	"multishot": "Extra Shot",
 	"burn": "Burn",
 	"thorns": "Thorns",

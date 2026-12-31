@@ -9,7 +9,7 @@ extends MultiMeshInstance2D
 # recycled: the caller asked for decoration, and nobody misses it at that point.
 
 # Cells of assets/sprites/particles.png, in order.
-enum { GLOW, DISC, GOO, STREAK, SMOKE, SHARD, RING, STAR }
+enum { SPOT, DISC, GOO, STREAK, PUFF, CHIP, RING, STAR, LEAF, FLAKE, BURST, PLUS, BUBBLE, CASING, HEART, FLAME }
 
 const STRIDE := 16
 
@@ -31,7 +31,7 @@ var buffer := PackedFloat32Array()
 # Fraction of the life spent fading out. Decals hold, sparks go straight away.
 var fade := 0.7
 
-func setup(limit: int, sheet: Texture2D, shader: Shader, cells: Vector2 = Vector2(4, 2)) -> void:
+func setup(limit: int, sheet: Texture2D, shader: Shader, cells: Vector2 = Vector2(4, 4)) -> void:
 	cap = limit
 	for list in [pos, vel, left, span, size_from, size_to, rot, spin, drag, fall, cell, tint]: list.resize(cap)
 	buffer.resize(cap * STRIDE)
@@ -104,6 +104,9 @@ func _process(delta: float) -> void:
 			a = v.angle()
 			sx = s * (1.0 + speed * 0.0045)
 			sy = s * 0.55
+		elif cell[i] == 2.0:
+			# A drop of goo flies fat end first.
+			a = v.angle()
 		rot[i] = a
 		var c := cos(a)
 		var n := sin(a)

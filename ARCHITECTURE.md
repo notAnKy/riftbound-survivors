@@ -8,7 +8,7 @@ gone. What is left of the old shape is the state machine and the menu drawing.
 
 - `main.gd`: application state, input routing, and the tree pause.
 - `Main.tscn`: the only autoloaded scene. Session, audio and UI hang off it.
-- `scenes/Arena.tscn`: ground, sky, wall bodies, props.
+- `scenes/Arena.tscn`: ground, wall bodies, props.
 - `scenes/actors/`: `Player`, `Enemy`, `Projectile`, `Pickup`.
 - `scripts/game/game_session.gd`: wave clock, spawning, weapons, camera, wiring.
 - `scripts/game/weapon.gd`: one equipped weapon; every number comes from Stats.
@@ -21,13 +21,14 @@ gone. What is left of the old shape is the state machine and the menu drawing.
 - `scripts/fx/`: `fx.gd` (every burst, by name), `particle_field.gd` (one batch of
   particles), `field_marks.gd` (warnings on the ground), `post_fx.gd` (screen).
 - `scripts/ui/`: see Interface below.
-- `scripts/data/`: gun, character, upgrade, enemy, weapon and item catalogs,
+- `scripts/data/`: gun, character, upgrade, enemy, weapon, item and road catalogs,
   plus `stats.gd` (the character sheet) and `balance.gd` (the curve).
 - `scripts/lib/`: physics layer bits, pad bindings and glyphs, per-device
   movement for two on one machine, fonts.
 - `scripts/save/profile_manager.gd`: persistent coins and unlocks.
-- `shaders/`: ground, sky, portal, particles, hit flash, grass sway, post.
-- `assets/`: art written by `tests/draw_actors.gd` and `tests/draw_icons.gd`.
+- `shaders/`: ground, particles, hit flash, grass sway, post.
+- `assets/`: art written by `tests/draw_actors.gd`, `draw_icons.gd` and
+  `draw_world.gd`, and the font by `tests/art/make_font.py`.
   Edit the script and re-run it; never the PNG.
 - `tests/`: headless harnesses, see below.
 
@@ -90,16 +91,23 @@ carry a raw 1920 or 1080.
 
 ### Interface
 
-The UI is immediate-mode: one node, redrawn every frame. It is four scripts in
-an inheritance chain, each knowing only about the ones before it:
+The UI is immediate-mode: one node, redrawn every frame. Everything in it is a
+thing that could exist in the world: a plank, a sheet of paper, a ribbon, an
+awning. `cut.gd` draws those shapes, each slightly crooked in its own way and
+the same way every frame. There are no rounded rectangles, gradients or glows,
+and adding one will look like it came from a different game.
 
-- `ui_canvas.gd`: palette, type, easing, panels, meters. Knows nothing of the game.
+On top of `cut.gd` it is four scripts in an inheritance chain, each knowing only
+about the ones before it:
+
+- `ui_canvas.gd`: palette, type, easing, paper, meters. Knows nothing of the game.
 - `ui_layout.gd`: every rectangle, and `menu_action_at`, which hit-tests them.
 - `hud.gd`: what is on screen during a fight.
 - `game_ui.gd`: every other screen.
 
-`title_stage.gd` is the scene behind the menus. **Orbitron slashes its zero**,
-which reads as an 8 at a glance, so headings go through `lettering()`.
+`title_stage.gd` is the scene behind the menus: the clearing, the campfire and
+the market stall. The menus are places in one camp rather than separate screens,
+which is why the heroes you pick from are the ones sitting round the fire.
 
 **`Arena.BOUNDS` is the one source of arena size.** The arena is bigger
 than the screen and a camera follows whoever is alive. Bodies are also clamped
@@ -138,8 +146,15 @@ kills (nudged by Luck, so the stat pays off outside the shop too) and a flat
 heal **every `HEAL_EVERY_KILLS` kills**, so a long clean wave still repays the
 player when no bandage happens to drop.
 
-**Rift Nova** damages and knocks back everything within `NOVA_RADIUS`, with
-falloff by distance. The ring is a separate `NovaBlast` node rather than
+**Some waves have a fork in front of them** (`Balance.FORKS`). Leaving the
+market goes to the `fork` state, which offers the ordinary road and two from
+`RoadCatalog`: worse in one way, better in another. `session.road` holds the one
+taken; `road_factor()` applies it as the wave runs and `pay_road()` settles up at
+the end. Never in front of a boss.
+
+**The stomp** (`rift_nova`) damages and knocks back everything within
+`NOVA_RADIUS`, with falloff by distance. Pressing it only jumps; the damage is
+in `stomp_lands`, when the feet do. The ring is a separate `NovaBlast` node rather than
 something drawn inside the session, so the visual can outlive the single frame
 the damage lands on -- which is the whole difference between reading as an
 attack and reading as a silent stat tick.
@@ -158,7 +173,7 @@ flies in, and only after that does the shop open.
 **Healing must not scale with the kill count.** It did, and the kill count
 explodes: by round 7 the passive drip out-healed a whole crowd, so standing
 still was the strongest play. All three sources are now scarce (a 2% bandage
-roll, a trickle every 50 kills), and **lifesteal is capped per hit** at a
+roll, a trickle every 65 kills), and **lifesteal is capped per hit** at a
 fraction of max HP — a piercing weapon reports one hit per enemy and a crit
 multiplies the amount, so an uncapped percentage refilled the bar from a
 single shot into a crowd.
@@ -166,6 +181,10 @@ single shot into a crowd.
 **Shop prices climb per wave** (`SHOP_INFLATION_PER_WAVE`). Material income
 grows much faster than a shallow curve, so without this the shop stops
 mattering by the midgame.
+
+**Nothing in the curve is a step.** The crowd used to double on wave 6 because
+the batch size was a whole number, and wave 6 is where every run ended.
+`spawn_crowd` is a fraction now, rolled per arrival.
 
 ### Stats
 
@@ -175,10 +194,10 @@ nothing outside `stats.gd` should be dividing by 100.
 
 Two shapes are deliberate:
 
-- **Armor uses `1 - armor / (armor + 30)`.** Flat reduction goes negative and
+- **Armor uses `1 - armor / (armor + ARMOR_SOFTNESS)`.** Flat reduction goes negative and
   percentage reduction reaches immunity; this approaches 100% without ever
-  arriving. 30 armor is exactly half.
-- **Dodge is capped at 60%**, because it is a reroll on every hit and an
+  arriving, and is floored at `ARMOR_MIN_TAKEN` on top.
+- **Dodge is capped at 30%**, because it is a reroll on every hit and an
   uncapped version makes a run unloseable rather than merely strong.
 
 Everything downstream reads the sheet, so one item bought in the shop changes
@@ -198,8 +217,9 @@ and a per-item bonus can both land on the same stat.
 
 **The shop leans toward classes already held** (`CLASS_MATCH_CHANCE`). Without
 it a run never converges on a strategy; with it too high the shop stops
-surprising. Measured at 0.4, an owned class shows up in about 56% of weapon
-offers against 27% by chance.
+surprising. On top of that, `SAME_WEAPON_CHANCE` of weapon offers are simply
+another of something already held, at the tier it is held: merging cannot be the
+heart of a build if a second copy turns up once in fifteen.
 
 ### Item synergies
 
@@ -222,7 +242,7 @@ being the same thing with different numbers:
 | --- | --- |
 | `ranged` | fires a projectile at the nearest target in reach |
 | `homing` | same, but the shot steers after the target it was fired at |
-| `melee` | no projectile: sweeps an arc, damages and knocks back everything inside it |
+| `melee` | no projectile: a `MeleeSwing` carries the weapon through an arc, and cuts each body as the blade reaches it |
 | `orbital` | a shard circling the player, grinding whatever it passes over |
 | `chain` | no projectile: lightning that jumps from body to body |
 
@@ -285,10 +305,9 @@ going back in.
 
 ## Type
 
-Orbitron for headings, Rajdhani for everything else. `GameUI.heading()` draws
-with the display face; `text_at` and friends stay on the UI face. Orbitron is
-a **variable** font, so it is wrapped in a `FontVariation` with `wght` 800 --
-loaded raw it renders at its thinnest weight, which is useless for a title.
+Slimehand Marker for headings, Slimehand for everything else. Both are written
+by `tests/art/make_font.py`, which strokes each letter with a marker rather than
+outlining it. They are capitals only.
 
 ## Feel
 
@@ -309,16 +328,23 @@ Three things sell a hit, and each is deliberately cheap:
   since scaled delta would stretch with the effect.
 
 **`ActorRig` animates everything without animation frames.** A body is a sprite,
-a face that slides toward what it is looking at and blinks, and two feet. Squash,
-lean, hop and recoil are springs on top of that.
+and a face that slides toward what it is looking at and blinks. Slimes do not
+walk, they hop: `drive()` is how much of the top speed this moment of the hop is
+worth, and the actor multiplies its velocity by it, so **a body only travels
+while it is off the ground**. That is what keeps it from sliding over the map.
+Squash, lean and recoil are springs on top.
+
+**What you see is what hits.** A swing damages a body on the frame the blade
+passes it, a stomp when it lands, and an enemy is drawn from the same `radius`
+it collides with.
 
 **Particles are not nodes.** `Fx` writes into three `ParticleField` multimeshes
 (decals, chunks, sparks), so a death costs array writes rather than a scene. All
 of it goes through `many()`, which is what the quality setting turns down.
 
-**Bright means above 1.0.** The viewport is HDR and glow only picks up what is
-over the threshold, so an effect blooms because its colour says so. Keep big
-shapes under it: an explosion that whites out hides the thing that kills you.
+**No glow.** Everything is a flat colour from `Paint` with an ink line round it,
+effects included. Small scenery is outlined in a dark shade of its own ground
+instead, so the ink belongs to whatever can hurt you.
 
 **Elites** are any enemy with every dimension scaled at once -- health, size,
 speed, material value -- and a gold ring drawn round them. No separate art, no
@@ -337,6 +363,7 @@ Layer bits live in `scripts/lib/layers.gd` and are mirrored by name in
 | 8 | PlayerShot | player projectiles | walls, enemies |
 | 16 | Pickup | dropped materials | nothing; the player magnet reads it |
 | 32 | EnemyShot | gunner projectiles | walls, the player |
+| 64 | Scenery | trees, rocks, cacti | nothing (static); shots pass over, bosses walk through |
 
 **Enemies collide with each other on purpose.** That mutual pressure is what
 makes a crowd spread out instead of stacking into a single sprite, and it costs
@@ -360,7 +387,7 @@ the shape straight out of `Enemy.tscn` would resize every other enemy too.
 
 Everything stands upright and faces the viewer; a body flips rather than turns.
 The ground is one quad with a shader, coloured per biome, and what dies leaves a
-splat on it for a while.
+splat on it for a while. Grass bends round whoever is walking through it.
 
 ## Tests
 

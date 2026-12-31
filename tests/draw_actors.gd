@@ -1,373 +1,230 @@
 extends SceneTree
 
-# Every creature in the game, drawn as layered SVG and rasterised to PNG.
+# Every slime in the game.
 #
 #   godot --headless --path . --script res://tests/draw_actors.gd
 #
-# An actor is TWO textures, not one: the body, and the face that rides on it.
-# ActorRig slides the face toward whatever the actor is looking at and squeezes
-# it shut to blink, which buys a head that appears to turn without a single
-# animation frame. Feet are a third, shared texture tinted per actor.
+# An actor is a body and a face. ActorRig slides the face toward whatever the
+# slime is looking at, squeezes it to blink, and swaps it for a wince when it is
+# hit, so one drawing of each is all the animation needs.
 #
-# The style: a heavy violet-black outline, a three stop gradient lit from the
-# upper left, a cel shadow and a rim light cut out of the body's own outline,
-# and one big feature that changes the SILHOUETTE. In a crowd of sixty the
-# outline is all the eye gets, so nothing here is told apart by colour alone.
+# In a crowd of sixty the outline is all the eye gets, so what tells two slimes
+# apart is always something that changes the silhouette: a hat, a horn, a
+# barrel, a tail. Colour comes second.
 #
-# Origin is the middle of the canvas; the ground is y = +86. SVG attributes are
-# single-quoted, which is valid XML and keeps the strings free of escapes.
+# Everything faces right. The ground is y = +84, on a canvas big enough for the
+# hats: see ActorRig.GROUND, which has to agree with FRAME.
 
-const SIZE := 256
-const VIEW := "-128 -128 256 256"
-const INK := "#1b1029"
-const GROUND := 84.0
+const Pen := preload("res://tests/art/pen.gd")
+const INK := Pen.INK
+const W := 13.0
+# x, y and size of the canvas.
+const FRAME := Vector3(-150, -176, 300)
 
-# --- shape helpers -----------------------------------------------------------
+static func doc(content: String) -> String:
+	return Pen.framed(content, FRAME.x, FRAME.y, FRAME.z, FRAME.z)
 
-# A pear: `wt` pushes the shoulders out, `wb` the hips.
-static func blob(wt: float, wb: float, top: float, base: float = GROUND) -> String:
+# The body of every slime: a dome sat on the floor, slightly off centre because
+# nobody draws a perfect one.
+static func dome(w: float = 88.0, top: float = -46.0, lean: float = 3.0, base: float = 84.0) -> String:
 	var h := base - top
-	var wide := maxf(wt, wb) * 1.03
-	return ("M0,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f C%.1f,%.1f %.1f,%.1f 0,%.1f"
-		+ " C%.1f,%.1f %.1f,%.1f %.1f,%.1f C%.1f,%.1f %.1f,%.1f 0,%.1f Z") % [
-		top, wt * 1.05, top, wide, top + h * 0.34, wb, base - h * 0.27,
-		wb * 1.05, base - h * 0.06, wb * 0.70, base, base,
-		-wb * 0.70, base, -wb * 1.05, base - h * 0.06, -wb, base - h * 0.27,
-		-wide, top + h * 0.34, -wt * 1.05, top, top]
+	return "M%.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f C%.1f,%.1f %.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % [
+		-w * 0.74, base,
+		-w * 1.06, base - h * 0.01, -w * 1.10, base - h * 0.27, -w * 0.95, base - h * 0.50,
+		-w * 0.78, top + h * 0.20, -w * 0.44 + lean, top, lean, top,
+		w * 0.48 + lean, top, w * 0.80, top + h * 0.22, w * 0.96, base - h * 0.47,
+		w * 1.10, base - h * 0.24, w * 1.05, base - h * 0.01, w * 0.76, base,
+		0.0, base + 5.0, -w * 0.74, base]
 
-static func p(d: String, fill: String, w: float = 7.0, extra: String = "") -> String:
-	return "<path d='%s' fill='%s' stroke='%s' stroke-width='%.1f' stroke-linejoin='round' stroke-linecap='round' %s/>" % [d, fill, INK, w, extra]
+static func shine(x: float = -44.0, y: float = -4.0, s: float = 1.0) -> String:
+	return Pen.group(Pen.dot(0, 0, 13, 7, "#ffffff") + Pen.dot(-17, 13, 4.5, 4.0, "#ffffff"), Vector2(x, y), -48.0, s)
 
-static func flat(d: String, fill: String, opacity: float = 1.0) -> String:
-	return "<path d='%s' fill='%s' opacity='%.2f'/>" % [d, fill, opacity]
-
-static func line(d: String, colour: String, w: float, opacity: float = 1.0) -> String:
-	return "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' stroke-linecap='round' stroke-linejoin='round' opacity='%.2f'/>" % [d, colour, w, opacity]
-
-static func dot(x: float, y: float, rx: float, ry: float, fill: String, w: float = 0.0, opacity: float = 1.0) -> String:
-	var s := "<ellipse cx='%.1f' cy='%.1f' rx='%.1f' ry='%.1f' fill='%s' opacity='%.2f'" % [x, y, rx, ry, fill, opacity]
-	if w > 0.0: s += " stroke='%s' stroke-width='%.1f'" % [INK, w]
-	return s + "/>"
-
-static func mirror(s: String) -> String:
-	return s + "<g transform='scale(-1,1)'>" + s + "</g>"
-
-static func grad(id: String, light: String, mid: String, dark: String) -> String:
-	return ("<radialGradient id='%s' cx='-34' cy='-46' r='168' gradientUnits='userSpaceOnUse'>"
-		+ "<stop offset='0' stop-color='%s'/><stop offset='0.42' stop-color='%s'/>"
-		+ "<stop offset='1' stop-color='%s'/></radialGradient>") % [id, light, mid, dark]
-
-static func glow(id: String, x: float, y: float, r: float, inner: String, outer: String) -> String:
-	return ("<radialGradient id='%s' cx='%.1f' cy='%.1f' r='%.1f' gradientUnits='userSpaceOnUse'>"
-		+ "<stop offset='0' stop-color='%s'/><stop offset='1' stop-color='%s'/></radialGradient>") % [id, x, y, r, inner, outer]
-
-static func svg_doc(content: String) -> String:
-	return "<svg xmlns='http://www.w3.org/2000/svg' viewBox='%s' width='256' height='256'>%s</svg>" % [VIEW, content]
-
-# The body. `inside` is clipped to the outline (stripes, bellies, spots), `under`
-# goes behind it (horns, cloaks, tails) and `over` in front (hats, plates).
-static func body(shape: String, c: Array, under: String = "", inside: String = "", over: String = "", defs: String = "") -> String:
-	var hole := "M-300,-300 H300 V300 H-300 Z " + shape
-	return svg_doc("<defs>" + grad("g", c[0], c[1], c[2])
-		+ "<clipPath id='c'><path d='" + shape + "'/></clipPath>" + defs + "</defs>"
-		+ under
-		+ "<path d='" + shape + "' fill='url(#g)' stroke='" + INK + "' stroke-width='11' stroke-linejoin='round'/>"
-		+ "<g clip-path='url(#c)'>" + inside
-		+ "<path d='" + hole + "' transform='translate(-13,-17)' fill='" + c[2] + "' fill-rule='evenodd' opacity='0.62'/>"
-		+ "<path d='" + hole + "' transform='translate(7,9)' fill='#ffffff' fill-rule='evenodd' opacity='0.36'/>"
-		+ "</g>"
-		+ "<path d='" + shape + "' fill='none' stroke='" + INK + "' stroke-width='7' stroke-linejoin='round'/>"
-		+ over)
-
-static func shine(x: float, y: float, s: float = 1.0) -> String:
-	return ("<g transform='translate(%.1f %.1f) rotate(-32) scale(%.2f)'>" % [x, y, s]
-		+ "<ellipse cx='0' cy='0' rx='15' ry='8' fill='#ffffff' opacity='0.85'/>"
-		+ "<ellipse cx='-20' cy='5' rx='4.5' ry='3.6' fill='#ffffff' opacity='0.7'/></g>")
+# colours: [flat, shadow]
+static func slime(c: Array, under: String = "", inside: String = "", over: String = "", shape: String = "", gloss: bool = true) -> String:
+	if shape == "": shape = dome()
+	return doc(under + Pen.solid(shape, c[0], c[1], (shine() if gloss else "") + inside, W, Vector2(-9, -14)) + over)
 
 # --- faces -------------------------------------------------------------------
 
-# Heroes get big white eyes with a pupil: the only actors on screen that do, so
-# the player can always find themselves.
-static func hero_face(y: float = 8.0, spread: float = 21.0, iris: String = "#1b1029", mouth: String = "smile", s: float = 1.0) -> String:
+# Two ovals. `anger` tips a brow over them, which is all an expression takes.
+static func eyes(anger: float = 0.0, colour: String = INK, x: float = 12.0, y: float = 32.0, spread: float = 22.0, s: float = 1.0) -> String:
 	var out := ""
 	for side in [-1.0, 1.0]:
-		var x: float = side * spread + 5.0
-		out += dot(x, y, 13.5 * s, 17.0 * s, "#ffffff", 5.0)
-		out += dot(x + 3.0, y + 2.0, 7.6 * s, 10.5 * s, iris)
-		out += dot(x + 0.4, y - 3.4, 3.3 * s, 4.0 * s, "#ffffff")
-	match mouth:
-		"smile": out += line("M-4,%.1f Q5,%.1f 14,%.1f" % [y + 25.0, y + 33.0, y + 25.0], INK, 5.0)
-		"grin": out += p("M-9,%.1f H19 Q17,%.1f 5,%.1f Q-7,%.1f -9,%.1f Z" % [y + 24.0, y + 40.0, y + 40.0, y + 40.0, y + 24.0], "#ffffff", 4.5)
-		"flat": out += line("M-3,%.1f H13" % (y + 27.0), INK, 5.0)
-	out += dot(-spread - 13.0, y + 20.0, 7.0, 4.4, "#ff6b8a", 0.0, 0.45) + dot(spread + 23.0, y + 20.0, 7.0, 4.4, "#ff6b8a", 0.0, 0.45)
-	return svg_doc(out)
-
-# A burning slit. `tilt` pushes the inner corner down, which is all anger is.
-static func slit(x: float, y: float, w: float, h: float, tilt: float, side: float, colour: String, core: String) -> String:
-	var d := "M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % [
-		x - side * w, y + tilt, x, y - h * 0.7, x + side * w, y - tilt, x + side * w * 0.3, y + h * 1.3, x - side * w, y + tilt]
-	return p(d, colour, 5.0) + dot(x + side * 1.5, y + 1.5, w * 0.34, h * 0.42, core)
-
-static func evil_face(y: float, spread: float, w: float, h: float, tilt: float, colour: String, core: String, mouth: String = "") -> String:
-	return svg_doc(slit(5.0 - spread, y, w, h, tilt, -1.0, colour, core)
-		+ slit(5.0 + spread, y, w, h, tilt, 1.0, colour, core) + mouth)
-
-static func teeth(x0: float, x1: float, y: float, count: int, up: float, w: float = 4.0) -> String:
-	var d := "M%.1f,%.1f" % [x0, y]
-	var gap := (x1 - x0) / float(count)
-	for i in range(count):
-		d += " L%.1f,%.1f L%.1f,%.1f" % [x0 + gap * (float(i) + 0.5), y + up, x0 + gap * float(i + 1), y]
-	return p(d + " Z", "#fff6e0", w)
-
-static func maw(x0: float, x1: float, y: float, depth: float, count: int) -> String:
-	var mid := (x0 + x1) * 0.5
-	return (p("M%.1f,%.1f Q%.1f,%.1f %.1f,%.1f Q%.1f,%.1f %.1f,%.1f Z" % [x0, y, mid, y - 5.0, x1, y, mid, y + depth * 2.0, x0, y], "#4a0f2e", 5.0)
-		+ teeth(x0 + 3.0, x1 - 3.0, y, count, depth * 0.55, 3.0))
-
-# --- the cast ----------------------------------------------------------------
-
-static func heroes() -> Dictionary:
-	var out := {}
-	# Runner: flight goggles and a wind-blown crest.
-	out["char_runner"] = [body(blob(60, 66, -58), ["#b6fff2", "#35dcc6", "#0f7f92"],
-		p("M-8,-52 C-30,-74 -62,-78 -88,-66 C-74,-62 -66,-56 -62,-48 C-76,-50 -86,-46 -94,-38 C-66,-40 -40,-34 -14,-30 Z", "#ff8a3d"),
-		flat("M-90,-38 H90 V-19 H-90 Z", "#4a2b52") + dot(6, 74, 40, 22, "#d9fff7", 0.0, 0.55),
-		dot(-19, -29, 20, 17, "#ffb03b", 6.5) + dot(27, -29, 20, 17, "#ffb03b", 6.5)
-		+ flat("M-31,-33 Q-24,-43 -13,-41 L-27,-20 Z", "#ffffff", 0.75) + flat("M15,-33 Q22,-43 33,-41 L19,-20 Z", "#ffffff", 0.75)),
-		hero_face(14, 21, "#0b4a5e", "smile")]
-	# Warden: a hat far too large for it.
-	out["char_warden"] = [body(blob(56, 62, -46), ["#e9d5ff", "#a873f5", "#4f2aa8"],
-		"", dot(6, 76, 38, 20, "#f3e8ff", 0.0, 0.5),
-		p("M-88,-28 C-60,-44 60,-44 92,-28 C96,-14 60,-8 0,-8 C-60,-8 -94,-14 -88,-28 Z", "#4527a0")
-		+ p("M-54,-30 C-42,-66 -26,-92 -2,-110 C18,-124 44,-118 60,-100 C44,-102 34,-96 32,-84 C38,-66 48,-50 56,-30 C24,-22 -24,-22 -54,-30 Z", "#5e35c9")
-		+ flat("M-50,-39 C-24,-31 26,-31 53,-39 L57,-27 C26,-18 -26,-18 -55,-27 Z", "#ffc93c")
-		+ flat("M-40,-52 C-32,-74 -18,-92 0,-104 C-10,-84 -16,-66 -18,-46 Z", "#9b78f0", 0.6)
-		+ p("M6,-84 l5.6,11 12,1.8 -8.7,8.6 2,12 -10.9,-5.7 -10.8,5.7 2,-12 -8.7,-8.6 12,-1.8 Z", "#ffe066", 4.5)),
-		hero_face(20, 20, "#4a1a8a", "smile")]
-	# Revenant: a knight whose helmet no longer fits.
-	out["char_revenant"] = [body(blob(63, 68, -52), ["#ffd9b8", "#ff8f57", "#a93a35"],
-		p("M-2,-74 C-12,-104 -44,-116 -76,-100 C-64,-92 -60,-84 -62,-72 C-74,-72 -82,-66 -86,-54 C-60,-60 -34,-60 -6,-52 Z", "#e03156"),
-		dot(6, 78, 40, 20, "#ffe9d6", 0.0, 0.45),
-		p("M-71,14 C-76,-36 -50,-74 2,-74 C54,-74 78,-36 73,14 L56,18 C58,2 50,-8 36,-9 L-26,-9 C-42,-8 -50,2 -50,18 Z", "#8d99b5")
-		+ flat("M-60,4 C-62,-32 -42,-62 -4,-66 C-26,-48 -38,-24 -40,-4 Z", "#dfe7f7", 0.75)
-		+ p("M-7,-78 H13 V-8 H-7 Z", "#5d6886", 5.5)
-		+ dot(-56, 0, 4.5, 4.5, "#39415c") + dot(59, 0, 4.5, 4.5, "#39415c")),
-		hero_face(16, 20, "#7a1f1f", "flat")]
-	# Dancer: ribbon headband and a topknot.
-	out["char_dancer"] = [body(blob(56, 58, -56), ["#ffe0ec", "#ff7fa8", "#b32a6b"],
-		dot(-6, -72, 20, 17, "#5b1a4d", 7.0)
-		+ p("M-54,-24 C-78,-30 -98,-22 -118,-34 C-114,-18 -106,-10 -96,-8 C-106,-4 -112,4 -114,14 C-94,8 -74,4 -52,-8 Z", "#e8213f"),
-		flat("M-90,-32 H90 V-13 H-90 Z", "#e8213f") + flat("M-90,-32 H90 V-27 H-90 Z", "#ff7a85", 0.8) + dot(6, 76, 34, 18, "#fff0f6", 0.0, 0.5),
-		p("M-8,-36 H20 V-9 H-8 Z", "#ffd34d", 5.0) + shine(-28, -44, 0.6)),
-		hero_face(17, 20, "#6d1040", "grin")]
-	# Siege: a mortar with feet.
-	out["char_siege"] = [body(blob(78, 82, -34), ["#fff1b8", "#ffc93c", "#b3660f"],
-		p("M-24,-36 L-32,-104 H36 L28,-36 Z", "#5d6886") + p("M-42,-118 H46 V-96 H-42 Z", "#8d99b5")
-		+ flat("M-20,-92 L-14,-44 H-4 L-8,-92 Z", "#c9d4ec", 0.7) + dot(2, -108, 24, 5, "#1b1029"),
-		flat("M-100,42 H100 V96 H-100 Z", "#8d99b5") + flat("M-100,42 H100 V49 H-100 Z", "#dfe7f7", 0.8),
-		line("M-80,42 C-40,50 40,50 82,42", INK, 6.0)
-		+ dot(-52, 62, 5, 5, INK) + dot(-18, 66, 5, 5, INK) + dot(20, 66, 5, 5, INK) + dot(55, 62, 5, 5, INK)),
-		hero_face(4, 26, "#6b3a08", "flat")]
-	# Scavenger: battered topper, bulging pack.
-	out["char_scav"] = [body(blob(56, 61, -46), ["#e2ffe4", "#7fe08a", "#22805a"],
-		p("M-44,-20 C-84,-34 -110,-4 -104,32 C-100,62 -70,70 -40,62 Z", "#9a5b34") + line("M-90,-2 C-76,-10 -60,-10 -48,-4", INK, 6.0)
-		+ p("M-98,16 H-62 V40 H-98 Z", "#c98448", 5.0),
-		dot(6, 76, 36, 18, "#f0fff2", 0.0, 0.5),
-		p("M-42,-32 L-48,-92 C-20,-104 26,-104 52,-90 L46,-32 Z", "#6b3f2a")
-		+ flat("M-34,-40 L-39,-86 C-32,-90 -24,-92 -16,-93 L-14,-40 Z", "#a96f49", 0.7)
-		+ flat("M-44,-52 C-16,-46 24,-46 48,-52 L47,-36 C20,-32 -20,-32 -43,-36 Z", "#ff7a3d")
-		+ p("M-70,-34 C-36,-24 40,-24 76,-34 C74,-20 40,-13 2,-13 C-36,-13 -68,-20 -70,-34 Z", "#8a5236")),
-		hero_face(17, 20, "#174f38", "grin").replace("</svg>",
-			"<circle cx='25' cy='17' r='21' fill='none' stroke='#1b1029' stroke-width='9'/><circle cx='25' cy='17' r='21' fill='none' stroke='#ffd34d' stroke-width='4.5'/></svg>")]
+		var ex: float = x + side * spread
+		out += Pen.dot(ex, y, 8.2 * s, 13.0 * s, colour)
+		if colour == INK: out += Pen.dot(ex + 2.4 * s, y - 5.0 * s, 2.6 * s, 3.4 * s, "#ffffff")
+		if anger > 0.0:
+			var inner := y - 13.0 * s + 9.0 * anger
+			var outer := y - 17.0 * s - 5.0 * anger
+			out += Pen.line("M%.1f,%.1f L%.1f,%.1f" % [ex - side * 12.0 * s, inner, ex + side * 14.0 * s, outer], 7.5 * s)
 	return out
 
-static func horn_r(d: String, fill: String = "#fff1d0") -> String:
-	return p(d, fill, 7.0)
+static func mouth(kind: String, x: float = 12.0, y: float = 58.0) -> String:
+	match kind:
+		"smile": return Pen.line("M%.1f,%.1f q8,8 16,0" % [x - 8.0, y - 3.0], 5.5)
+		"frown": return Pen.line("M%.1f,%.1f q8,-8 16,0" % [x - 8.0, y + 2.0], 5.5)
+		"flat": return Pen.line("M%.1f,%.1f h14" % [x - 7.0, y], 5.5)
+		"grin": return Pen.p("M%.1f,%.1f h34 q-2,17 -17,17 q-15,0 -17,-17 z" % [x - 17.0, y - 6.0], "#ffffff", 5.5)
+		"teeth": return Pen.p("M%.1f,%.1f h40 l-5,15 l-7,-8 l-8,9 l-8,-9 l-7,8 z" % [x - 20.0, y - 6.0], "#ffffff", 5.0)
+		"open": return Pen.dot(x, y + 1.0, 8, 9, INK)
+	return ""
+
+static func face(content: String) -> String:
+	return doc(content)
+
+# --- heroes ------------------------------------------------------------------
+
+static func heroes() -> Dictionary:
+	var white := ["#fbf6ea", "#cfd3e6"]
+	var out := {}
+	# The mascot. A red headband, tied at the back, and nothing else to prove.
+	out["char_runner"] = [slime(white,
+		Pen.p("M-74,2 C-98,-20 -120,-14 -122,-26 C-104,-40 -84,-26 -68,-12 Z", "#c23a34", 11.0)
+			+ Pen.p("M-76,8 C-100,10 -108,34 -124,34 C-120,8 -98,-8 -70,-4 Z", "#e0503f", 11.0),
+		Pen.p("M-110,14 C-70,-14 60,-24 110,2 L112,-30 C60,-52 -70,-44 -112,-16 Z", "#e0503f", 9.0)
+			+ Pen.flat("M-104,8 C-70,-14 60,-22 104,0 L104,-10 C60,-30 -70,-24 -104,-2 Z", "#b93733")
+			+ Pen.line("M-110,14 C-70,-14 60,-24 110,2", 9.0),
+		"", "", false).replace("</svg>", shine(-54, 38, 0.85) + "</svg>"),
+		face(eyes(0.75, INK, 14, 36) + mouth("smile", 14, 60))]
+	# A hat much too big.
+	out["char_warden"] = [slime(["#b58be6", "#8a5fc4"], "", "",
+		Pen.solid("M-62,-22 C-52,-62 -44,-84 -30,-108 C-22,-122 4,-126 24,-116 C36,-110 46,-100 44,-90 C36,-98 22,-98 16,-90 C28,-70 44,-46 62,-26 Z", "#4d3f8f", "#392c70", Pen.flat(Pen.star(-6, -62, 17, 7.5, 5, 0.2), "#f7c545"), W)
+		+ Pen.solid("M-108,-4 C-90,-34 72,-46 108,-18 C116,-6 98,10 74,6 C20,-8 -30,-4 -78,16 C-104,20 -116,8 -108,-4 Z", "#5d4da8", "#433684", "", W, Vector2(-4, -10))
+		+ Pen.line("M-66,-24 C-30,-36 26,-38 64,-28", 9.0, "#f7c545"), "", false).replace("</svg>", shine(-60, 42, 0.8) + "</svg>"),
+		face(eyes(0.45, INK, 12, 38) + mouth("flat", 12, 62))]
+	# Horned helm, big beard, no hurry.
+	var horn := Pen.solid("M58,-22 C92,-22 104,-52 92,-88 C120,-66 128,-18 98,4 C84,14 64,12 56,4 Z", "#f6e6c4", "#d8bf90", "", W)
+	out["char_revenant"] = [slime(["#f0b98a", "#cf8f63"], Pen.mirror(horn),
+		Pen.p("M-110,96 C-108,52 -66,48 -40,60 C-14,46 34,46 58,60 C84,48 108,56 110,96 Z", "#c8612e", 9.0)
+			+ Pen.line("M-52,66 q2,12 -2,22 M-18,62 q2,14 -1,26 M22,62 q-1,14 2,26 M58,66 q-2,12 1,20", 5.0, "#99441f"),
+		Pen.solid("M-88,18 C-92,-36 -50,-64 3,-64 C58,-64 94,-36 90,16 C50,2 -48,2 -88,18 Z", "#9aa3b8", "#747c95", "", W)
+		+ Pen.p("M-94,24 C-50,4 50,4 95,22 L93,0 C50,-16 -50,-16 -92,2 Z", "#d2a04a", 11.0)
+		+ Pen.p("M-8,-64 C-12,-40 -12,-20 -10,-8 H14 C16,-24 16,-46 12,-64 Z", "#d2a04a", 10.0)
+		+ Pen.dot(-58, 6, 5, 5, INK) + Pen.dot(60, 6, 5, 5, INK), "", false),
+		face(eyes(0.5, INK, 10, 40, 24))]
+	# All mask.
+	out["char_dancer"] = [slime(["#48506b", "#343a52"],
+		Pen.p("M-70,-6 C-96,-34 -112,-26 -120,-40 C-104,-54 -82,-40 -62,-22 Z", "#343a52", 11.0) + Pen.p("M-74,0 C-100,-4 -112,14 -126,8 C-118,-14 -92,-22 -66,-12 Z", "#48506b", 11.0),
+		Pen.p("M-70,34 C-66,14 -30,10 10,14 C50,10 84,16 86,34 C86,56 50,58 12,54 C-30,58 -68,54 -70,34 Z", "#f3c9a2", 9.0)
+			+ Pen.line("M-104,6 C-60,-16 50,-22 104,-4", 13.0, "#e0503f") , "", "", false).replace("</svg>", shine(-34, -26, 0.7) + "</svg>"),
+		face(eyes(0.95, INK, 12, 36, 24))]
+	# Three guns, one helmet.
+	out["char_siege"] = [slime(["#e8685a", "#bd463f"], "", "",
+		Pen.solid("M-90,10 C-94,-46 -48,-74 4,-74 C58,-74 96,-46 92,8 C40,-8 -40,-8 -90,10 Z", "#8aa055", "#66793b",
+			Pen.flat("M-60,-34 C-46,-56 -24,-52 -20,-38 C-26,-22 -52,-18 -60,-34 Z", "#66793b") + Pen.flat("M28,-52 C48,-62 66,-46 60,-32 C44,-22 26,-34 28,-52 Z", "#66793b"), W)
+		+ Pen.p("M-102,14 C-60,-10 60,-12 104,10 C110,18 104,28 94,26 C50,10 -50,10 -92,30 C-104,32 -108,22 -102,14 Z", "#a3ba68", W)
+		+ Pen.line("M-78,28 C-80,52 -70,72 -52,84", 8.0), "", false),
+		face(eyes(0.85, INK, 12, 42) + Pen.line("M26,64 l26,-6", 9.0) + Pen.dot(55, 57, 5, 5, "#f0913a", 4.0))]
+	# Lamp on, pockets open.
+	out["char_scav"] = [slime(["#ffd166", "#dfa53c"], "", "",
+		Pen.solid("M-84,6 C-86,-42 -44,-66 4,-66 C54,-66 90,-42 86,4 C40,-10 -40,-10 -84,6 Z", "#f0913a", "#c96f24", Pen.line("M-30,-64 C-38,-40 -38,-20 -36,0 M34,-64 C42,-40 42,-20 40,-4", 6.0, "#c96f24"), W)
+		+ Pen.p("M-98,14 C-56,-8 56,-10 100,10 C106,18 98,26 88,24 C46,8 -46,8 -86,28 C-100,30 -106,22 -98,14 Z", "#f7b05a", W)
+		+ Pen.p("M0,-58 h40 v36 h-40 z", "#6b6675", 10.0) + Pen.dot(24, -40, 21, 21, "#fff3b8", 10.0) + Pen.dot(18, -46, 7, 6, "#ffffff"), "", false).replace("</svg>", shine(-58, 48, 0.7) + "</svg>"),
+		face(eyes(0.0, INK, 12, 40) + mouth("grin", 12, 62))]
+	return out
+
+# --- enemies -----------------------------------------------------------------
+
+static func rock(d: String, c: String = "#8d8791", s: String = "#6a6472") -> String:
+	return Pen.solid(d, c, s, "", 11.0, Vector2(-6, -8))
 
 static func enemies() -> Dictionary:
 	var out := {}
-	# Husk: a cracked skull cap on something that should be dead.
-	out["e_husk"] = [body(blob(60, 62, -52), ["#d6ff9e", "#79d14c", "#23713f"],
-		"", dot(-34, 46, 13, 9, "#2f8a45", 0.0, 0.7) + dot(38, 58, 10, 7, "#2f8a45", 0.0, 0.7) + dot(44, 2, 7, 5, "#2f8a45", 0.0, 0.6),
-		p("M-58,-12 C-62,-52 -34,-74 2,-74 C40,-74 62,-52 60,-12 L42,-24 L28,-8 L10,-24 L-10,-7 L-26,-24 L-42,-9 Z", "#f3ead2")
-		+ flat("M-48,-28 C-46,-50 -28,-64 -4,-66 C-22,-52 -30,-40 -31,-24 L-41,-16 Z", "#ffffff", 0.8)
-		+ line("M22,-72 L14,-54 L27,-46 L20,-32", INK, 4.5)),
-		svg_doc(dot(-17, 17, 15, 16, INK) + dot(27, 15, 11, 12, INK) + dot(-15, 18, 7, 8, "#ffe14d") + dot(28, 16, 5, 6, "#ffe14d")
-			+ maw(-16, 30, 40, 9, 4))]
-	# Runner: low, lean, all fins.
-	var dart := "M70,10 C66,-26 34,-42 -4,-38 C-46,-34 -76,-8 -84,34 C-88,62 -66,84 -10,84 C46,84 74,60 70,10 Z"
-	out["e_runner"] = [body(dart, ["#c9f4ff", "#3fb4ff", "#1c4bb0"],
-		p("M-8,-30 C-24,-66 -58,-84 -96,-84 C-78,-66 -68,-48 -64,-22 Z", "#2a6fe0")
-		+ p("M-58,-10 C-84,-26 -106,-26 -124,-16 C-104,-6 -92,8 -84,28 Z", "#2a6fe0")
-		+ p("M-70,34 C-92,30 -108,36 -120,50 C-100,50 -88,58 -76,70 Z", "#2a6fe0"),
-		flat("M80,46 C40,66 -30,70 -90,52 V100 H80 Z", "#e4fbff", 0.75)
-		+ line("M-36,-20 C-44,0 -46,22 -42,42", "#1c4bb0", 6.0, 0.6) + line("M-58,-4 C-64,14 -64,30 -60,44", "#1c4bb0", 6.0, 0.6),
-		shine(8, -20, 0.8)),
-		evil_face(10, 18, 14, 11, 6, "#fff36b", "#ff5a1f", maw(-14, 42, 34, 8, 6))]
-	# Gunner: a walking turret.
-	out["e_gunner"] = [body(blob(68, 60, -44), ["#eef3ff", "#9aa7c7", "#47507a"],
-		line("M-30,-40 L-44,-84", INK, 11.0) + line("M-30,-40 L-44,-84", "#8d99b5", 4.0) + dot(-45, -88, 10, 10, "#ff4d5e", 6.0),
-		flat("M-90,48 H90 V96 H-90 Z", "#5d6886") + line("M-90,48 H90", INK, 6.0)
-		+ flat("M-70,60 l14,-12 h14 l-28,28 Z M-30,74 l26,-26 h14 l-34,34 Z M10,82 l34,-34 h14 l-40,40 Z", "#ffc93c", 0.9),
-		p("M-62,-12 C-34,-26 40,-26 66,-12 L64,14 C38,24 -34,24 -60,14 Z", "#241636", 6.0)
-		+ dot(-50, 32, 4, 4, INK) + dot(54, 32, 4, 4, INK) + shine(-26, -32, 0.7)),
-		svg_doc(dot(6, 0, 19, 13, "#ff2f4f", 4.0) + dot(6, 0, 9, 7, "#ffd9a0")
-			+ p("M-6,26 H58 V48 H-6 Z", "#39415c", 6.0) + p("M54,20 H72 V54 H54 Z", "#5d6886", 6.0) + dot(63, 37, 4, 9, "#1b1029"))]
-	# Brute: horns wider than most things are tall.
-	out["e_brute"] = [body(blob(86, 90, -46), ["#ffe0a3", "#ff9838", "#a63c1c"],
-		mirror(horn_r("M58,-26 C86,-32 104,-54 104,-92 C124,-60 120,-10 76,12 Z") + line("M100,-54 L111,-50 M90,-34 L104,-24", "#d3a878", 5.0)),
-		dot(4, 72, 56, 30, "#ffd9a8", 0.0, 0.8) + line("M-72,-6 L-50,4 M-78,12 L-56,18", "#a63c1c", 7.0, 0.7) + line("M74,-6 L52,4 M80,12 L58,18", "#a63c1c", 7.0, 0.7),
-		p("M-56,-30 C-24,-50 28,-50 58,-30 L44,-14 C24,-22 -20,-22 -42,-14 Z", "#7a2a1c", 6.0)
-		+ mirror(flat("M20,-34 l8,-14 8,14 Z", "#ffe9c9"))),
-		evil_face(8, 26, 17, 11, 8, "#ffffff", "#e0242f",
-			p("M-34,38 C-10,28 22,28 46,38 C40,60 -26,60 -34,38 Z", "#4a0f2e", 5.0)
-			+ p("M-28,42 L-22,16 L-12,40 Z", "#fff6e0", 4.5) + p("M40,42 L34,16 L24,40 Z", "#fff6e0", 4.5) + teeth(-10, 22, 39, 4, 8, 3.0))]
-	# Marauder: iron bucket, a slit, and spikes.
-	out["e_marauder"] = [body(blob(60, 66, -48), ["#e3c9ff", "#8f5bd0", "#3e2179"],
-		mirror(p("M46,-16 L92,-34 L62,14 Z", "#c3cde4")) + p("M-14,-62 L2,-108 L18,-62 Z", "#c3cde4"),
-		flat("M-90,56 H90 V70 H-90 Z", "#3a2230") + p("M-14,52 H20 V76 H-14 Z", "#ffc93c", 5.0),
-		p("M-66,24 C-72,-38 -46,-72 2,-72 C50,-72 76,-38 70,24 C36,36 -32,36 -66,24 Z", "#6b7694")
-		+ flat("M-54,12 C-56,-28 -38,-56 -6,-62 C-24,-42 -32,-18 -32,14 Z", "#c9d4ec", 0.75)
-		+ p("M-48,-12 C-22,-22 28,-22 54,-12 L50,8 C28,0 -22,0 -46,8 Z", "#1b1029", 4.0)
-		+ line("M2,8 V30 M-14,10 V29 M18,10 V29", INK, 5.0) + dot(-52, 18, 4, 4, INK) + dot(57, 18, 4, 4, INK)),
-		svg_doc(p("M-28,-9 L-6,-3 L-10,2 L-30,-1 Z", "#ff3b57", 0.1) + p("M40,-9 L18,-3 L22,2 L42,-1 Z", "#ff3b57", 0.1))]
-	# Warden: an empty hood that floats.
-	var cloak := "M2,-78 C52,-78 74,-34 76,8 C78,42 84,64 92,82 C76,72 68,78 60,90 C48,76 38,78 28,92 C16,78 4,78 -8,92 C-18,78 -30,76 -42,90 C-50,78 -60,72 -88,82 C-76,62 -72,42 -72,8 C-70,-34 -48,-78 2,-78 Z"
-	out["e_warden"] = [body(cloak, ["#a8fff0", "#23b59b", "#0a4d5c"],
-		p("M-10,-70 C-24,-92 -44,-104 -70,-100 C-54,-88 -46,-76 -42,-60 Z", "#1c9484"),
-		line("M-50,30 C-54,50 -58,62 -66,80 M-22,46 C-22,62 -26,74 -28,86 M22,46 C24,62 24,74 26,86 M54,30 C58,50 60,62 70,80", "#0a4d5c", 6.0, 0.7),
-		p("M4,-52 C40,-52 54,-22 50,4 C46,28 28,36 4,36 C-20,36 -40,28 -42,4 C-46,-22 -32,-52 4,-52 Z", "#140a24", 6.0)
-		+ p("M-14,40 L4,34 L22,40 L4,60 Z", "#ffd34d", 5.0) + dot(4, 47, 5, 5, "#ff4d5e")),
-		svg_doc(dot(-13, -8, 9, 14, "#8affe8") + dot(23, -8, 9, 14, "#8affe8") + dot(-13, -8, 4, 7, "#ffffff") + dot(23, -8, 4, 7, "#ffffff"))]
-	# Splitter: two things that have not finished becoming two things.
-	var twin := "M0,-22 C-10,-54 -38,-66 -60,-54 C-90,-40 -98,6 -88,44 C-82,72 -56,84 -26,82 C-14,81 -6,76 0,70 C6,76 14,81 26,82 C56,84 82,72 88,44 C98,6 90,-40 60,-54 C38,-66 10,-54 0,-22 Z"
-	out["e_splitter"] = [body(twin, ["#f2ffb3", "#b5e12e", "#4c8a1c"],
-		"", line("M0,-22 C-9,0 9,20 -4,44 C-6,56 2,62 0,72", "#2f5f16", 9.0) + line("M0,-22 C-9,0 9,20 -4,44 C-6,56 2,62 0,72", "#eaff7a", 3.0)
-		+ dot(-64, 52, 10, 7, "#6fa81e", 0.0, 0.7) + dot(66, 54, 12, 8, "#6fa81e", 0.0, 0.7) + dot(-70, -14, 7, 6, "#6fa81e", 0.0, 0.6),
-		shine(-58, -32, 0.9) + shine(44, -34, 0.6)),
-		svg_doc(dot(-46, 4, 13, 15, "#ffffff", 5.0) + dot(-42, 6, 5.5, 7, INK) + dot(44, 0, 17, 19, "#ffffff", 5.0) + dot(49, 3, 7, 9, INK)
-			+ line("M-60,34 Q-46,26 -32,34", INK, 5.5) + maw(26, 64, 32, 8, 4))]
-	# Bloater: overfull, and it knows it.
-	out["e_bloater"] = [body(blob(84, 84, -58), ["#ffd0c2", "#ff5f5f", "#96183f"],
-		line("M10,-56 C10,-82 34,-78 32,-102", INK, 14.0) + line("M10,-56 C10,-82 34,-78 32,-102", "#c98448", 6.0),
-		dot(-48, 20, 19, 17, "url(#a)", 5.0) + dot(56, -6, 15, 14, "url(#b)", 5.0) + dot(50, 54, 21, 17, "url(#d)", 5.0) + dot(-34, 66, 13, 11, "url(#e)", 4.5)
-		+ line("M-70,-20 C-58,-14 -54,-6 -52,2 M34,34 C26,30 20,34 14,42", "#96183f", 5.0, 0.7),
-		p("M32,-122 L38,-108 L54,-112 L44,-99 L56,-88 L40,-89 L34,-75 L27,-89 L11,-88 L22,-100 L12,-112 L27,-108 Z", "#ffd34d", 5.0) + dot(33, -99, 7, 7, "#fffbe0") + shine(-34, -36, 1.0),
-		glow("a", -52, 14, 24, "#fff7a8", "#ff9a1f") + glow("b", 52, -10, 20, "#fff7a8", "#ff9a1f") + glow("d", 46, 48, 26, "#fff7a8", "#ff9a1f") + glow("e", -38, 62, 17, "#fff7a8", "#ff9a1f")),
-		svg_doc(line("M-28,-14 L-8,-2 L-28,8 M38,-14 L18,-2 L38,8", INK, 7.5) + p("M-12,24 Q5,16 22,24 Q24,38 5,40 Q-14,38 -12,24 Z", "#4a0f2e", 5.0) + p("M-2,33 Q5,29 13,33 Q14,50 5,50 Q-3,50 -2,33 Z", "#ff8fa8", 4.0))]
-	# Charger: a battering ram that grew legs.
-	var ram := "M78,20 C80,-24 48,-48 4,-48 C-46,-48 -86,-22 -90,28 C-92,64 -64,84 -8,84 C48,84 76,66 78,20 Z"
-	out["e_charger"] = [body(ram, ["#fff5b0", "#f2b81f", "#9c5410"],
-		p("M-40,-40 L-52,-76 L-20,-46 Z M-68,-18 L-96,-42 L-56,-34 Z M-86,14 L-122,4 L-84,-10 Z", "#c97a1a"),
-		flat("M-100,58 C-40,72 50,70 90,48 V100 H-100 Z", "#ffe9b0", 0.7)
-		+ line("M-30,-44 C-44,-14 -46,20 -38,52 M-60,-34 C-72,-6 -74,22 -66,46", "#9c5410", 7.0, 0.55),
-		p("M18,-48 C46,-52 74,-34 80,-6 C66,-14 40,-18 14,-14 Z", "#8d99b5", 6.0)
-		+ p("M50,-34 C78,-46 104,-74 112,-108 C126,-66 116,-22 78,-2 Z", "#fff6e0", 7.0) + line("M96,-66 L108,-60 M84,-46 L98,-36", "#d3a878", 5.0)),
-		evil_face(12, 20, 13, 10, 7, "#ffffff", "#e0242f", line("M56,38 q12,-2 18,-10 M56,48 q14,2 22,-2", INK, 5.0) + line("M4,46 Q20,38 38,46", INK, 6.0))]
-	# Spitter: a throat with an animal around it.
-	out["e_spitter"] = [body(blob(56, 74, -50), ["#ffd6ff", "#e05bd6", "#7a1c8f"],
-		mirror(p("M34,-34 C48,-66 70,-78 92,-74 C80,-60 74,-40 66,-18 Z", "#b53bb8")),
-		dot(4, 58, 50, 32, "#c8ff5a", 0.0, 0.9) + dot(-14, 58, 8, 7, "#f2ffc2") + dot(18, 68, 6, 5, "#f2ffc2") + dot(24, 48, 5, 4, "#f2ffc2"),
-		line("M-46,50 C-30,32 38,32 54,50", INK, 5.0, 0.5) + shine(-24, -30, 0.8)),
-		svg_doc(dot(-14, -10, 9, 11, "#f7ff8a", 5.0) + dot(24, -10, 9, 11, "#f7ff8a", 5.0) + dot(-13, -9, 3, 8, INK) + dot(25, -9, 3, 8, INK)
-			+ dot(8, 24, 20, 16, "#3a0a40", 6.0) + dot(8, 30, 12, 7, "#c8ff5a"))]
-	# Mender: a lantern that keeps the others standing.
-	out["e_mender"] = [body(blob(50, 46, -62, 70), ["#ffffff", "#ffe08a", "#c07a1c"],
-		mirror(p("M34,-10 C66,-46 98,-48 116,-34 C104,-22 96,4 62,20 Z", "#fff6d8") + line("M56,2 C74,-14 90,-24 104,-28", "#e0b050", 5.0))
-		+ "<circle cx='2' cy='-84' r='24' fill='none' stroke='#1b1029' stroke-width='14'/><circle cx='2' cy='-84' r='24' fill='none' stroke='#ffd34d' stroke-width='6'/>",
-		dot(4, 40, 30, 26, "url(#a)"), p("M-8,26 H16 V36 H26 V54 H16 V64 H-8 V54 H-18 V36 H-8 Z", "#ff5f7a", 5.0) + shine(-20, -42, 0.7),
-		glow("a", 4, 42, 32, "#ffffff", "#ffd34d")),
-		svg_doc(line("M-24,-8 Q-15,-18 -6,-8 M16,-8 Q25,-18 34,-8", INK, 6.0))]
+	# White, and tinted by whichever world it lives in.
+	out["e_husk"] = [slime(["#ffffff", "#c9c4cc"]), face(eyes(0.7))]
+	# All forward.
+	var swept := "M-62,84 C-86,82 -92,70 -84,60 C-98,62 -116,58 -126,48 C-108,46 -96,40 -88,32 C-102,30 -112,22 -118,10 C-98,12 -84,6 -70,-8 C-46,-34 -20,-46 12,-44 C58,-42 92,-8 100,32 C106,64 98,82 74,84 Q6,90 -62,84 Z"
+	out["e_runner"] = [slime(["#ffc24a", "#dc9428"], "", "", "", swept), face(eyes(0.9, INK, 40, 30, 20) + mouth("open", 44, 58))]
+	# A cannon with a slime round it.
+	out["e_gunner"] = [slime(["#a9b7cf", "#7f8dab"], "",
+		Pen.line("M-108,-6 C-60,-24 10,-26 40,-18", 9.0, "#66738f"),
+		Pen.solid("M44,24 L104,14 L104,62 L44,56 C32,48 32,32 44,24 Z", "#5b5866", "#423f4d", "", W, Vector2(-4, -12))
+		+ Pen.solid("M96,6 H118 C124,20 124,56 118,70 H96 C90,56 90,20 96,6 Z", "#75717f", "#55515f", "", W, Vector2(-4, -10)) + Pen.dot(116, 38, 4, 15, INK)),
+		face(eyes(0.7, INK, -14, 28, 21))]
+	# Moss on the shoulders, stones on the back.
+	out["e_brute"] = [slime(["#c79a6b", "#9d7349"], "", "",
+		rock("M-98,16 L-104,-22 L-74,-52 L-40,-42 L-36,-6 L-64,18 Z") + rock("M-48,-38 L-30,-74 L14,-80 L34,-56 L24,-26 L-18,-18 Z", "#9a949e", "#756f7d") + rock("M28,-60 L62,-62 L92,-34 L88,2 L58,-2 L30,-24 Z")
+		+ rock("M-104,70 L-108,40 L-86,26 L-66,44 L-68,76 L-86,86 Z", "#9a949e", "#756f7d") + Pen.line("M-10,-66 l10,14 M60,-44 l-6,14 M-82,-20 l14,8", 6.0),
+		dome(92, -48), false), face(eyes(0.8, INK, 18, 32, 23) + mouth("frown", 18, 60))]
+	# Already coming apart.
+	var bubble := func(x: float, y: float, r: float) -> String: return Pen.solid("M%.1f,%.1f a%.1f,%.1f 0 1,0 %.1f,0 a%.1f,%.1f 0 1,0 %.1f,0 Z" % [x - r, y, r, r, r * 2, r, r, -r * 2], "#8fe0e6", "#5cb6c4", Pen.dot(x - r * 0.35, y - r * 0.35, r * 0.24, r * 0.2, "#ffffff"), 11.0, Vector2(-5, -7))
+	out["e_splitter"] = [slime(["#8fe0e6", "#5cb6c4"], bubble.call(-62.0, -46.0, 24.0) + bubble.call(4.0, -74.0, 28.0) + bubble.call(66.0, -44.0, 22.0), "",
+		bubble.call(-92.0, 6.0, 19.0) + bubble.call(98.0, 14.0, 16.0)), face(eyes(0.4) + mouth("open", 12, 58))]
+	# Two eyes and a bad idea.
+	out["e_marauder"] = [slime(["#8d74c4", "#67509a"], Pen.p("M-76,24 C-104,14 -112,34 -126,28 C-122,6 -98,-4 -72,8 Z", "#b93733", 11.0) + Pen.p("M-76,34 C-98,40 -100,60 -116,64 C-120,42 -100,22 -72,20 Z", "#e0503f", 11.0),
+		Pen.p("M-112,46 C-60,34 60,34 112,46 V6 C60,-8 -60,-8 -112,8 Z", "#e0503f", 9.0), Pen.p("M-14,-42 C-30,-70 -18,-92 4,-104 C4,-86 22,-80 30,-94 C44,-74 38,-54 24,-42 Z", "#4b3a73", 11.0)),
+		face(Pen.dot(-10, 24, 15, 13, "#ffffff", 5.0) + Pen.dot(36, 24, 15, 13, "#ffffff", 5.0) + Pen.dot(-5, 26, 5.5, 7, INK) + Pen.dot(41, 26, 5.5, 7, INK) + Pen.line("M-28,8 L6,18 M54,8 L20,18", 8.0) + mouth("frown", 14, 64))]
+	# The cap is where it keeps them.
+	out["e_spitter"] = [slime(["#f3e3c8", "#d3ba92"], "", "",
+		Pen.solid("M-112,2 C-112,-58 -58,-92 4,-92 C70,-92 114,-56 112,0 C108,18 84,18 60,10 C20,0 -20,0 -62,12 C-88,20 -110,18 -112,2 Z", "#b565c0", "#8c4699",
+			Pen.dot(-54, -34, 20, 16, "#fbe9f5") + Pen.dot(12, -60, 22, 16, "#fbe9f5") + Pen.dot(72, -26, 17, 15, "#fbe9f5") + Pen.dot(12, -14, 11, 8, "#fbe9f5"), W), dome(74, -30), false),
+		face(eyes(0.35, INK, 10, 42, 20) + mouth("open", 10, 66))]
+	# Do not.
+	out["e_bloater"] = [slime(["#f0604d", "#c23f38"], Pen.tube("M16,-52 C18,-78 40,-84 52,-98", "#c9a06a", 8.0, 9.0), Pen.flat("M-70,60 C-40,74 40,76 72,58 L80,100 H-80 Z", "#c23f38"),
+		Pen.p("M-16,-48 L-10,-66 H38 L44,-46 C24,-52 4,-54 -16,-48 Z", "#5b5866", 11.0) + Pen.p(Pen.star(56, -104, 24, 10, 7, 0.3), "#f7c545", 8.0), dome(92, -52)), face(eyes(0.8) + mouth("teeth", 12, 58))]
+	# Mostly horn.
+	var bull := Pen.solid("M46,-18 C78,-14 96,-34 92,-70 C120,-46 118,2 88,18 C70,26 50,18 44,6 Z", "#fbeecb", "#d9bd85", "", W)
+	out["e_charger"] = [slime(["#d9854a", "#ad6030"], Pen.mirror(bull), Pen.flat("M-40,-60 C-22,-28 34,-28 50,-60 Z", "#8a4a25"), "", dome(90, -42)),
+		face(eyes(1.1, INK, 12, 26, 24) + Pen.dot(12, 60, 25, 14, "#f3c9a2", 7.0) + Pen.dot(3, 59, 3.4, 4.4, INK) + Pen.dot(21, 59, 3.4, 4.4, INK) + "<path d='M6,68 a9,9 0 1,0 12,0' fill='none' stroke='#f7c545' stroke-width='6'/>")]
+	# A sheet with someone in it. Or not.
+	out["e_warden"] = [slime(["#f4f1ff", "#c3bfe2"], "", "", "", "M-78,76 C-86,30 -76,-62 4,-64 C84,-62 92,26 82,76 C76,90 62,88 54,74 C46,62 34,64 28,78 C20,92 0,92 -8,78 C-14,64 -26,64 -34,78 C-44,92 -70,92 -78,76 Z"),
+		face(Pen.dot(-8, 10, 11, 17, INK) + Pen.dot(34, 10, 11, 17, INK) + Pen.dot(14, 44, 10, 13, INK))]
+	# Fixes the others. See to it first.
+	out["e_mender"] = [slime(["#f7a8bd", "#d67a95"], "", "",
+		Pen.solid("M-50,-30 L-58,-82 C-20,-96 34,-96 68,-82 L58,-30 C20,-42 -14,-42 -50,-30 Z", "#ffffff", "#cfd3e6", "", W) + Pen.flat("M-4,-84 h18 v14 h14 v17 h-14 v14 h-18 v-14 h-14 v-17 h14 z", "#e0503f")),
+		face(eyes(0.0) + mouth("smile"))]
 	return out
+
+# --- bosses ------------------------------------------------------------------
 
 static func bosses() -> Dictionary:
 	var out := {}
-	# Riftlord: crown, four eyes, and a mouth it could walk into.
-	out["e_riftlord"] = [body(blob(92, 96, -58), ["#ffc2e0", "#f0357e", "#6d0f52"],
-		mirror(horn_r("M62,-40 C94,-44 112,-66 108,-104 C130,-74 130,-20 84,8 Z", "#ffe0f0") + p("M84,34 L122,28 L92,58 Z", "#ffe0f0")),
-		dot(4, 80, 66, 26, "#ff9cc8", 0.0, 0.6) + line("M-86,-4 L-64,6 M-90,16 L-68,22 M90,-4 L68,6 M94,16 L72,22", "#6d0f52", 8.0, 0.8),
-		p("M-56,-42 L-66,-104 L-34,-74 L-16,-118 L4,-78 L24,-118 L42,-74 L74,-104 L62,-42 C30,-30 -26,-30 -56,-42 Z", "#ffc93c")
-		+ flat("M-50,-46 L-58,-88 L-34,-66 L-32,-42 Z", "#fff1b8", 0.8) + dot(4, -56, 9, 11, "#38e8ff", 5.0) + dot(-34, -54, 6, 7, "#ff4d5e", 4.5) + dot(42, -54, 6, 7, "#ff4d5e", 4.5)),
-		svg_doc(slit(-26, -10, 17, 13, 8, -1.0, "#fff36b", "#ff3b1f") + slit(36, -10, 17, 13, 8, 1.0, "#fff36b", "#ff3b1f")
-			+ dot(-52, 10, 7, 7, "#fff36b", 4.5) + dot(62, 10, 7, 7, "#fff36b", 4.5)
-			+ p("M-54,24 C-24,14 34,14 64,24 C62,66 34,76 5,76 C-24,76 -52,66 -54,24 Z", "#3a0628", 7.0)
-			+ teeth(-48, 58, 24, 7, 17, 4.0) + teeth(-34, 44, 70, 5, -13, 4.0))]
-	# Voidcaller: one eye, too many arms.
-	out["e_voidcaller"] = [body(blob(80, 66, -70, 58), ["#d9ccff", "#7b4dff", "#24107a"],
-		mirror(p("M44,30 C70,44 74,66 60,88 C82,96 104,72 94,40 C88,22 70,12 52,10 Z", "#5a2fe0") + p("M14,44 C22,64 18,84 6,102 C30,106 46,84 42,52 Z", "#5a2fe0"))
-		+ p("M-14,44 C-10,70 -12,92 -2,114 C14,96 20,70 18,44 Z", "#6d3cf5"),
-		dot(-52, -34, 10, 8, "#b69cff", 0.0, 0.7) + dot(56, -28, 8, 7, "#b69cff", 0.0, 0.7) + dot(-58, -4, 6, 6, "#b69cff", 0.0, 0.6) + dot(-20, -54, 7, 5, "#b69cff", 0.0, 0.7),
-		mirror(p("M30,-62 C38,-88 56,-100 78,-98 C68,-84 66,-68 60,-46 Z", "#4a22c0"))),
-		svg_doc(dot(6, 0, 40, 34, "#ffffff", 7.0) + dot(12, 2, 21, 25, "#38e8ff", 4.0) + dot(13, 2, 9, 19, INK) + dot(4, -10, 6, 7, "#ffffff")
-			+ p("M-38,-18 C-18,-44 32,-44 52,-18 C28,-28 -16,-28 -38,-18 Z", "#5a2fe0", 6.0))]
-	# Hollow King: a furnace inside a suit of armour.
-	out["e_hollowking"] = [body(blob(94, 84, -50), ["#c9d4ec", "#59658a", "#1d2140"],
-		mirror(p("M60,-30 L118,-62 L104,-22 L126,-6 L92,18 Z", "#39415c")) + p("M-20,-60 C-34,-96 -10,-126 6,-126 C-2,-110 22,-104 26,-60 Z", "#ff6a1f") + p("M-6,-60 C-10,-84 4,-96 6,-104 C10,-92 18,-82 14,-60 Z", "#ffe14d", 0.1),
-		flat("M-100,40 H100 V56 H-100 Z", "#2a2f4c") + line("M-60,-6 L-44,34 M64,-6 L48,34", "#ff7a2f", 5.0),
-		p("M-72,-22 C-46,-66 50,-66 78,-22 L66,-2 C40,-16 -34,-16 -60,-2 Z", "#8d99b5") + flat("M-58,-20 C-40,-46 -14,-54 4,-54 C-18,-42 -34,-30 -44,-14 Z", "#e6edfb", 0.8)
-		+ dot(4, 58, 24, 20, "url(#a)", 7.0) + line("M-14,58 H22 M4,44 V74", INK, 4.5), glow("a", 4, 58, 24, "#fffbe0", "#ff6a1f")),
-		evil_face(6, 25, 19, 13, 9, "#ffb01f", "#fffbe0", maw(-24, 34, 28, 6, 6))]
-	# Rift Mother: the last thing through the door.
-	var queen := "M4,-84 C50,-84 76,-52 78,-12 C80,16 98,34 96,60 C92,84 46,88 2,88 C-44,88 -90,84 -94,60 C-96,34 -74,16 -72,-12 C-70,-52 -44,-84 4,-84 Z"
-	out["e_riftmother"] = [body(queen, ["#ffffff", "#c9b8ff", "#4a2a9c"],
-		mirror(p("M56,-46 C86,-84 112,-84 124,-108 C128,-60 116,-20 74,0 Z", "#8a5cf5") + p("M70,14 C104,2 120,14 126,-8 C128,34 112,56 84,52 Z", "#6d3cf5"))
-		+ p("M-34,-74 L-40,-120 L-12,-88 L4,-128 L20,-88 L48,-120 L42,-74 Z", "#ff4fa3"),
-		dot(4, 62, 56, 34, "url(#a)") + dot(-26, 58, 14, 13, "#ffd6f0", 4.0) + dot(10, 68, 16, 14, "#ffd6f0", 4.0) + dot(40, 52, 12, 11, "#ffd6f0", 4.0)
-		+ dot(-24, 59, 5, 6, INK) + dot(12, 69, 6, 7, INK) + dot(41, 53, 4, 5, INK), shine(-34, -52, 1.0),
-		glow("a", 4, 60, 58, "#ff8fd0", "#8a1f9c")),
-		svg_doc(dot(-24, -28, 13, 18, INK) + dot(34, -28, 13, 18, INK) + dot(-24, -26, 6, 10, "#ff4fa3") + dot(34, -26, 6, 10, "#ff4fa3")
-			+ dot(5, -52, 9, 13, INK) + dot(5, -51, 4, 7, "#38e8ff") + maw(-20, 30, 2, 9, 5))]
+	# King of the forest, by weight.
+	out["e_riftlord"] = [slime(["#8fcf52", "#659e38"], "",
+		Pen.dot(-66, 48, 11, 8, "#659e38") + Pen.dot(74, 2, 9, 7, "#659e38") + Pen.dot(-34, 66, 7, 5, "#659e38"),
+		Pen.solid("M-48,-36 L-60,-98 L-30,-74 L4,-110 L36,-74 L68,-98 L56,-34 C20,-46 -14,-46 -48,-36 Z", "#f7c545", "#d29a28", "", 10.0) + Pen.dot(4, -58, 9, 10, "#e0503f", 6.0) + Pen.dot(-30, -54, 6, 7, "#5a9fd8", 5.0) + Pen.dot(38, -54, 6, 7, "#5a9fd8", 5.0),
+		dome(102, -42)), face(eyes(1.0, INK, 14, 20, 27, 1.05) + mouth("teeth", 14, 54))]
+	# She brought lunch.
+	out["e_voidcaller"] = [slime(["#e9b872", "#c08a48"], "",
+		Pen.flat("M-110,66 C-60,54 40,78 112,60 V100 H-110 Z", "#c08a48") + Pen.dot(-60, 40, 5, 4, "#a5713a") + Pen.dot(78, 34, 6, 5, "#a5713a"),
+		Pen.solid("M-60,-26 C-54,-60 -46,-84 -22,-112 C-4,-126 24,-122 40,-104 C28,-106 20,-98 24,-86 C34,-64 48,-44 60,-28 Z", "#7a4a86", "#5b3366", "", 10.0)
+		+ Pen.line("M-58,-32 C-28,-44 28,-46 58,-34", 13.0, "#f0913a") + Pen.p("M-14,-54 h28 v24 h-28 z", "#f7c545", 7.0)
+		+ Pen.solid("M-116,-6 C-92,-38 88,-44 118,-14 C122,0 100,10 76,4 C24,-10 -28,-8 -80,12 C-108,18 -122,6 -116,-6 Z", "#8f5a9c", "#6b3f78", "", 10.0, Vector2(-4, -9)), dome(98, -34), false),
+		face(eyes(0.9, INK, 12, 32, 26, 1.05) + Pen.p("M8,48 C22,44 40,56 46,66 C32,70 14,66 8,60 Z", "#d99a50", 5.5) + mouth("grin", -14, 66))]
+	# Has been standing here since the last ice age.
+	var ice := func(d: String) -> String: return Pen.solid(d, "#d5f2ff", "#92cdf0", "", 9.0, Vector2(-7, -4))
+	out["e_hollowking"] = [slime(["#86bfe8", "#5b93c4"],
+		ice.call("M-84,4 L-112,-52 L-60,-30 Z") + ice.call("M-60,-22 L-62,-100 L-18,-46 Z") + ice.call("M86,2 L116,-48 L64,-30 Z") + ice.call("M66,-22 L74,-94 L26,-46 Z") + ice.call("M-26,-38 L6,-122 L36,-38 Z"),
+		Pen.p("M-124,110 C-110,30 -66,26 -34,44 C-10,56 36,56 60,44 C92,26 116,34 126,110 Z", "#ffffff", 8.0) + Pen.flat("M-94,100 C-88,72 -62,60 -42,72 C-10,82 40,82 62,70 C84,60 100,74 104,100 Z", "#d5e2f3"), "", dome(102, -42)),
+		face(Pen.dot(-14, 22, 9, 11, INK) + Pen.dot(38, 22, 9, 11, INK) + Pen.p("M-42,8 C-30,-6 -8,0 4,12 C-10,14 -28,18 -42,8 Z", "#ffffff", 6.0) + Pen.p("M68,8 C56,-6 32,0 20,12 C34,14 54,18 68,8 Z", "#ffffff", 6.0) + Pen.dot(13, 48, 14, 9, "#5b93c4", 6.0))]
+	# Everything that came out of the mountain came out of her.
+	out["e_riftmother"] = [slime(["#6b4b55", "#4d343e"],
+		Pen.solid("M-70,-14 C-96,-54 -72,-78 -78,-104 C-54,-92 -44,-74 -42,-58 C-34,-82 -20,-100 -2,-122 C4,-96 24,-86 28,-62 C40,-72 46,-86 46,-104 C78,-82 92,-46 72,-10 Z", "#ff8a35", "#e4582c", Pen.flat("M-44,-20 C-56,-44 -40,-54 -34,-34 C-24,-54 -10,-70 0,-84 C8,-62 18,-56 22,-38 C36,-48 50,-40 42,-14 Z", "#ffd35c"), 10.0),
+		Pen.line("M-104,26 L-70,18 L-58,42 L-34,50 L-40,84 M104,10 L84,24 L88,50 L66,62 L70,88 M-40,-44 L-24,-22 L-44,-2 M40,-42 L50,-16", 9.0, "#ff8a35")
+		+ Pen.line("M-104,26 L-70,18 L-58,42 L-34,50 L-40,84 M104,10 L84,24 L88,50 L66,62 L70,88 M-40,-44 L-24,-22 L-44,-2 M40,-42 L50,-16", 3.5, "#ffd35c"), "", dome(104, -40), false),
+		face(eyes(1.0, "#ffd35c", 14, 22, 27, 1.1) + Pen.p("M-14,54 h56 l-7,18 l-10,-9 l-11,10 l-11,-10 l-10,9 z", "#ffd35c", 6.0))]
 	return out
 
-# --- the ground --------------------------------------------------------------
-
-static func props() -> Dictionary:
-	var out := {}
-	var rock := "M-62,82 C-86,52 -66,6 -26,-6 C2,-30 54,-14 66,20 C92,40 88,78 58,84 C20,92 -36,92 -62,82 Z"
-	out["prop_rock"] = body(rock, ["#8d84ad", "#5b5280", "#2c2448"], "", line("M-20,0 L-6,26 L-26,46 M34,2 L26,30", "#2c2448", 6.0, 0.8), shine(-30, 14, 0.8))
-	var out_crystal := (p("M-66,84 L-80,28 L-58,2 L-38,30 L-34,84 Z", "url(#b)") + p("M34,84 L40,20 L62,-6 L82,26 L70,84 Z", "url(#b)")
-		+ p("M-34,86 L-42,-46 L-4,-98 L38,-44 L30,86 Z", "url(#a)")
-		+ flat("M-28,78 L-34,-42 L-6,-84 L-8,78 Z", "#ffffff", 0.42) + line("M-4,-92 V78 M-40,-44 L-4,-30 L36,-42", INK, 4.0, 0.55)
-		+ flat("M-60,78 L-72,28 L-58,14 L-54,78 Z", "#ffffff", 0.4))
-	for spec in [["prop_shard", "#8affff", "#7b4dff"], ["prop_ember", "#ffe08a", "#ff3d5a"], ["prop_ice", "#ffffff", "#3fb4ff"]]:
-		out[spec[0]] = svg_doc("<defs><linearGradient id='a' x1='0' y1='-98' x2='0' y2='86' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='%s'/><stop offset='1' stop-color='%s'/></linearGradient><linearGradient id='b' x1='0' y1='-6' x2='0' y2='100' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='%s'/><stop offset='1' stop-color='%s'/></linearGradient></defs>" % [spec[1], spec[2], spec[1], spec[2]] + out_crystal)
-	out["prop_shroom"] = svg_doc("<defs>" + grad("g", "#ffd6ff", "#c44dff", "#4a1c9c") + "</defs>"
-		+ p("M-14,86 C-10,50 -18,20 -12,-4 H20 C16,24 26,54 22,86 Z", "#e6dcff")
-		+ p("M-74,4 C-74,-52 -36,-78 6,-78 C50,-78 84,-50 82,4 C48,18 -40,18 -74,4 Z", "url(#g)")
-		+ dot(-34, -30, 13, 10, "#ffe6ff") + dot(14, -52, 10, 7, "#ffe6ff") + dot(46, -20, 15, 11, "#ffe6ff")
-		+ p("M40,86 C42,70 40,58 42,46 H58 C58,60 62,72 60,86 Z", "#e6dcff", 6.0) + p("M24,50 C26,24 40,16 52,16 C66,16 78,26 78,50 C62,58 40,58 24,50 Z", "url(#g)", 6.0))
-	out["prop_bones"] = svg_doc(line("M-60,84 C-70,30 -50,4 -26,-8 M-18,86 C-28,26 -8,-10 18,-20 M24,86 C18,34 36,6 60,0", INK, 21.0)
-		+ line("M-60,84 C-70,30 -50,4 -26,-8 M-18,86 C-28,26 -8,-10 18,-20 M24,86 C18,34 36,6 60,0", "#e8dcc6", 10.0)
-		+ line("M-64,60 C-66,34 -52,14 -34,4 M-22,60 C-26,30 -10,4 10,-8", "#ffffff", 3.0, 0.8))
-	out["prop_grass"] = svg_doc(p("M-44,86 C-56,54 -70,40 -84,30 C-58,30 -36,46 -26,66 C-28,32 -20,8 -4,-14 C6,14 8,40 4,64 C16,40 34,26 58,20 C42,38 34,58 32,86 Z", "#2fb8a0", 6.0)
-		+ line("M-20,80 C-18,50 -14,26 -6,4 M14,78 C22,58 32,42 44,32", "#a8fff0", 4.0, 0.7))
-	return out
-
-# One foot, white, tinted by the rig.
-static func parts() -> Dictionary:
+# Shared by everyone: the wince and the last face a slime makes.
+static func shared() -> Dictionary:
 	return {
-		"foot": svg_doc(p("M-52,30 C-58,-6 -30,-34 6,-32 C46,-30 70,0 66,32 C50,46 -36,46 -52,30 Z", "#ffffff", 15.0) + flat("M-34,14 C-34,-6 -16,-20 6,-20 C-8,-10 -14,2 -16,18 Z", "#ffffff")),
-		"shadow": svg_doc("<defs>" + glow("s", 0, 0, 120, "#000000", "#00000000") + "<radialGradient id='t' cx='0' cy='0' r='120' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='#000' stop-opacity='0.75'/><stop offset='0.6' stop-color='#000' stop-opacity='0.5'/><stop offset='1' stop-color='#000' stop-opacity='0'/></radialGradient></defs><circle cx='0' cy='0' r='120' fill='url(#t)'/>"),
+		"face_hurt": face(Pen.line("M-22,20 L-2,32 L-22,44 M46,20 L26,32 L46,44", 8.5) + Pen.dot(12, 60, 9, 7, INK)),
+		"face_dead": face(Pen.line("M-22,22 L-2,42 M-2,22 L-22,42 M26,22 L46,42 M46,22 L26,42", 8.5) + mouth("frown", 12, 62)),
+		"face_sleep": face(Pen.line("M-22,34 q10,9 20,0 M26,34 q10,9 20,0", 7.5)),
+		# Flat colour and a hard edge: it is a shadow someone painted.
+		"shadow": Pen.doc("<circle cx='0' cy='0' r='118' fill='#ffffff'/>"),
 	}
 
-func save(name: String, svg: String) -> void:
-	var img := Image.new()
-	if img.load_svg_from_string(svg, float(SIZE) / 256.0) != OK:
-		push_error("FAILED %s" % name)
-		return
-	# Bleeds colour into the transparent border, or mipmaps darken the edges.
-	img.fix_alpha_edges()
-	img.save_png(ProjectSettings.globalize_path("res://assets/sprites/%s.png" % name))
-	made += 1
-
-var made := 0
-
 func _init() -> void:
-	for group in [heroes(), enemies(), bosses()]:
-		for name in group:
-			save(name, group[name][0])
-			save(name + "_face", group[name][1])
-	for group in [props(), parts()]:
-		for name in group: save(name, group[name])
-	print("drew %d textures at %dpx" % [made, SIZE])
+	var made := 0
+	for set in [[heroes(), 512], [enemies(), 256], [bosses(), 512]]:
+		for id in set[0]:
+			Pen.save("sprites/" + id, set[0][id][0], set[1], FRAME.z)
+			Pen.save("sprites/" + id + "_face", set[0][id][1], set[1], FRAME.z)
+			made += 2
+	var extra := shared()
+	for id in extra:
+		Pen.save("sprites/" + id, extra[id], 256, 256.0 if id == "shadow" else FRAME.z)
+		made += 1
+	print("drew %d textures" % made)
 	quit()

@@ -13,8 +13,12 @@ signal wants_heal(at: Vector2, reach: float, share: float)
 signal popped(body: Enemy)
 signal telegraphed(at: Vector2, boss: bool)
 signal burning(at: Vector2)
+# Came down from a hop.
+signal landed(body: Enemy)
 
-const SIZE := 108.0
+# Canvas pixels per pixel of radius. Set so that the drawing is a hair wider
+# than the body: a shot that touches the slime you see touches the slime.
+const SIZE := 4.15
 
 var definition: Dictionary = {}
 var hp := 10.0
@@ -38,6 +42,9 @@ var slow_factor := 1.0
 var burn_timer := 0.0
 var burn_rate := 0.0
 var burn_tick := 0.0
+# Going round something solid: how long for, and which way.
+var detour := 0.0
+var detour_side := 1.0
 var is_elite := false
 var is_boss := false
 # Charger state machine: approach, wind up on the spot, dash, recover.
@@ -105,13 +112,16 @@ func configure(def: Dictionary, round_number: int, who: Array, boss: bool = fals
 		speed *= Balance.ELITE_SPEED
 		radius *= Balance.ELITE_SCALE
 		material_value *= Balance.ELITE_MATERIALS
-	rig.setup(String(def.texture), SIZE * float(def.scale) * (Balance.ELITE_SCALE if is_elite else 1.0),
-		def.get("foot", Color.WHITE), true)
+	rig.setup(String(def.texture), radius * SIZE, true)
 	rig.floats = bool(def.get("floats", false))
-	rig.rate = clampf(1.15 / sqrt(maxf(float(def.scale), 0.3)), 0.5, 1.5)
-	rig.face_power = 1.25 if is_boss or is_elite else 1.0
-	# A bloater breathes visibly, because it is about to be a problem even dead.
-	if def.has("explodes"): rig.swell = 0.07
+	# Little ones patter, big ones wait between bounds.
+	rig.rate = clampf(2.5 * sqrt(19.0 / radius) * sqrt(maxf(float(def.speed), 0.3)), 1.05, 3.6)
+	rig.bounce = 0.13 if is_boss else 0.21
+	rig.stepped.connect(func(_at: Vector2) -> void: landed.emit(self))
+	# A bomb breathes visibly, because it is about to be a problem even dead.
+	if def.has("explodes"): rig.swell = 0.06
+	# Bosses do not go round trees.
+	if is_boss: collision_mask &= ~Layers.SCENERY
 	var shape := $Body as CollisionShape2D
 	shape.shape = shape.shape.duplicate()
 	shape.shape.radius = radius
@@ -167,6 +177,11 @@ func _physics_process(delta: float) -> void:
 	# Slow scales the steering only. Knockback is added after, so being shoved
 	# is not itself slowed down.
 	velocity *= slow_factor
+	# Ground is covered in the air. A charge is the one thing that slides.
+	if charge_state != "dash": velocity *= rig.drive()
+	if detour > 0.0:
+		detour -= delta
+		velocity = velocity.rotated(detour_side * 1.15)
 	# Knockback rides on top of the steering and bleeds off, so a nova throws
 	# the crowd outward without permanently changing where they are heading.
 	velocity = (velocity + knockback * float(definition.get("weight", 1.0))) * Balance.PACE
@@ -174,12 +189,21 @@ func _physics_process(delta: float) -> void:
 	# Enemies collide with each other, so a crowd spreads out under its own
 	# pressure instead of stacking into one sprite.
 	move_and_slide()
+	# Head on into a tree: pick a side and commit to it for a moment.
+	if detour <= 0.0:
+		for i in range(get_slide_collision_count()):
+			var hit := get_slide_collision(i)
+			if not (hit.get_collider() is StaticBody2D) or hit.get_normal().dot(direction) > -0.55: continue
+			if (hit.get_collider() as StaticBody2D).collision_layer != Layers.SCENERY: continue
+			detour = 0.35
+			detour_side = 1.0 if hit.get_normal().cross(direction) < 0.0 else -1.0
+			break
 	# Two bodies resolving an overlap in a corner will push each other clean
 	# through the wall, and out there nothing can reach them.
 	var yard := Arena.BOUNDS.grow(-radius)
 	if not yard.has_point(position): position = position.clamp(yard.position, yard.end)
 	if not (behaviour in ["shooter", "lobber", "healer"]) or is_boss:
-		if to_player.length() < radius + Player.BODY_RADIUS + 7.0 and attack_timer <= 0.0:
+		if to_player.length() < radius + Player.BODY_RADIUS + 5.0 and attack_timer <= 0.0:
 			attack_timer = attack_cooldown
 			rig.jab = direction * 22.0
 			player.hurt(contact_damage)
@@ -228,13 +252,12 @@ func _process(delta: float) -> void:
 	hit_flash = maxf(0.0, hit_flash - delta)
 	var shade := tint
 	# A slowed enemy has to look slowed, or the stat is invisible.
-	if slow_timer > 0.0: shade = tint * Color(0.60, 0.82, 1.45)
-	if burn_timer > 0.0: shade = tint * Color(1.45, 0.85 + 0.15 * sin(age * 30.0), 0.62)
+	if slow_timer > 0.0: shade = tint * Color(0.80, 0.92, 1.0)
 	if charge_state == "windup" or windup > 0.0:
-		shade = shade.lerp(Color(2.0, 0.9, 0.8), 0.35 + 0.35 * sin(age * 34.0))
+		shade = shade.lerp(Color(1.0, 0.45, 0.40), 0.45 + 0.35 * sin(age * 34.0))
 	rig.tint = shade
-	rig.tick(delta, velocity, speed * Balance.PACE)
-	if is_elite or charge_state == "windup" or definition.has("explodes") or windup > 0.0 or wears_bar(): queue_redraw()
+	rig.tick(delta, velocity, speed * Balance.PACE, charge_state != "windup" and windup <= 0.0)
+	if is_elite or charge_state == "windup" or windup > 0.0 or wears_bar(): queue_redraw()
 
 # --- bosses ------------------------------------------------------------------
 #
@@ -329,15 +352,18 @@ func smoulder(delta: float) -> void:
 	if burn_tick > 0.0: return
 	burn_tick = 0.4
 	burning.emit(position)
-	take_damage(burn_rate * 0.4)
+	take_damage(burn_rate * 0.4, false, true)
 
-func take_damage(amount: float, crit: bool = false) -> void:
+# A smouldering tick is quiet: the flames already say it is on fire, and a number
+# for each would bury the ones that belong to an actual hit.
+func take_damage(amount: float, crit: bool = false, quiet: bool = false) -> void:
 	if not alive: return
 	hp -= amount
-	hit_flash = 0.07
-	# Something the size of a house does not flinch from a pistol.
-	rig.hit(0.35 if is_boss else (1.0 if crit else 0.75))
-	damaged.emit(position, amount, crit)
+	if not quiet:
+		hit_flash = 0.07
+		# Something the size of a house does not flinch from a pistol.
+		rig.hit(0.35 if is_boss else (1.0 if crit else 0.75))
+		damaged.emit(position, amount, crit)
 	if hp <= 0.0:
 		alive = false
 		popped.emit(self)
@@ -383,41 +409,56 @@ func tick_charge(delta: float, direction: Vector2, distance: float) -> Vector2:
 func wears_bar() -> bool:
 	return not is_boss and hp < max_hp and (is_elite or float(definition.get("hp", 1.0)) >= 2.0)
 
+# What the road it is on does to it.
+func toughen(health: float, pace: float, bite: float) -> void:
+	max_hp *= health
+	hp = max_hp
+	speed *= pace
+	contact_damage *= bite
+
+# The one that takes after the place it lives.
+func dye(colour: Color) -> void:
+	tint = colour
+	rig.tint = colour
+
+func goo() -> Color:
+	return tint if tint != Color.WHITE else definition.get("goo", Color.WHITE)
+
 func _draw() -> void:
 	var foot := rig.size * ActorRig.GROUND
 	if is_elite:
-		var pulse := 1.0 + sin(age * 4.0) * 0.08
-		draw_set_transform(Vector2(0, foot), 0.0, Vector2(1.0, 0.42) * pulse)
-		draw_circle(Vector2.ZERO, radius * 1.9, Color(1.5, 0.95, 0.25, 0.22))
-		draw_arc(Vector2.ZERO, radius * 1.9, 0.0, TAU, 32, Color(2.0, 1.35, 0.4, 0.95), 4.0)
-		for i in range(4):
-			var a := age * 1.6 + TAU * float(i) / 4.0
-			draw_circle(Vector2.from_angle(a) * radius * 1.9, 5.0, Color(2.4, 2.0, 1.0))
-		draw_set_transform(Vector2.ZERO)
-	if definition.has("explodes"):
+		# A gold ring on the floor.
 		draw_set_transform(Vector2(0, foot), 0.0, Vector2(1.0, 0.42))
-		draw_arc(Vector2.ZERO, radius * 1.6 + sin(age * 7.0 + wobble) * 4.0, 0.0, TAU, 28, Color(1.9, 0.6, 0.3, 0.7), 4.0)
+		draw_arc(Vector2.ZERO, radius * 1.75, 0.0, TAU, 40, Paint.INK, 12.0, true)
+		draw_arc(Vector2.ZERO, radius * 1.75, 0.0, TAU, 40, Paint.YELLOW, 6.0, true)
 		draw_set_transform(Vector2.ZERO)
-	if charge_state == "windup":
-		var ready := 1.0 - charge_timer / maxf(float(definition.get("charge_windup", 0.65)), 0.01)
-		var length := speed * float(definition.get("charge_speed", 5.0)) * float(definition.get("charge_time", 0.5)) * Balance.PACE
-		draw_set_transform(Vector2(0, foot * 0.7), charge_dir.angle(), Vector2.ONE)
-		draw_rect(Rect2(0, -radius, length, radius * 2.0), Color(1.0, 0.18, 0.25, 0.16))
-		draw_rect(Rect2(0, -radius, length * ready, radius * 2.0), Color(1.3, 0.25, 0.3, 0.30))
-		draw_line(Vector2(0, -radius), Vector2(length, -radius), Color(1.8, 0.4, 0.45, 0.8), 3.0)
-		draw_line(Vector2(0, radius), Vector2(length, radius), Color(1.8, 0.4, 0.45, 0.8), 3.0)
-		draw_set_transform(Vector2.ZERO)
+	if charge_state == "windup": draw_lane(foot)
 	if windup > 0.0:
-		var closing := clampf(windup / windup_total, 0.0, 1.0)
-		var reach := 270.0 if pattern == "slam" else radius * 1.8
-		draw_set_transform(Vector2(0, foot * 0.6 if pattern != "slam" else 0.0))
-		if pattern == "slam": draw_circle(Vector2.ZERO, reach, Color(1.0, 0.15, 0.3, 0.14 + 0.16 * (1.0 - closing)))
-		draw_arc(Vector2.ZERO, reach + closing * 90.0, 0.0, TAU, 56, Color(2.0, 0.5, 0.6, 1.0 - closing * 0.6), 5.0)
-		draw_set_transform(Vector2.ZERO)
+		var t := 1.0 - clampf(windup / windup_total, 0.0, 1.0)
+		if pattern == "slam": FieldMarks.danger_ring(self, Vector2.ZERO, 270.0, t, age)
+		else:
+			draw_set_transform(Vector2(0, foot), 0.0, Vector2(1.0, 0.42))
+			draw_arc(Vector2.ZERO, radius * (2.6 - t * 1.0), 0.0, TAU, 40, Paint.INK, 15.0, true)
+			draw_arc(Vector2.ZERO, radius * (2.6 - t * 1.0), 0.0, TAU, 40, Paint.RED, 8.0, true)
+			draw_set_transform(Vector2.ZERO)
 	if not wears_bar(): return
-	var width := maxf(46.0, radius * 2.2)
-	var ratio := clampf(hp / max_hp, 0.0, 1.0)
-	var top := -rig.size * 0.5 - 6.0
-	draw_rect(Rect2(-width * 0.5 - 3.0, top - 3.0, width + 6.0, 13.0), Color("170d24"))
-	draw_rect(Rect2(-width * 0.5, top, width, 7.0), Color("4a2338"))
-	draw_rect(Rect2(-width * 0.5, top, width * ratio, 7.0), Color("ffb23e") if is_elite else Color("ff5a76"))
+	var width := maxf(44.0, radius * 2.0)
+	var top := -rig.size * 0.42 - 10.0
+	draw_rect(Rect2(-width * 0.5 - 4.0, top - 4.0, width + 8.0, 15.0), Paint.INK)
+	draw_rect(Rect2(-width * 0.5, top, width, 7.0), Color("6d4a4f"))
+	draw_rect(Rect2(-width * 0.5, top, width * clampf(hp / max_hp, 0.0, 1.0), 7.0), Paint.YELLOW if is_elite else Paint.RED)
+
+# Where a charge is about to go: arrows painted along the exact strip it covers.
+func draw_lane(foot: float) -> void:
+	var ready := 1.0 - charge_timer / maxf(float(definition.get("charge_windup", 0.65)), 0.01)
+	var length := speed * float(definition.get("charge_speed", 5.0)) * float(definition.get("charge_time", 0.5)) * Balance.PACE
+	draw_set_transform(Vector2(0, foot * 0.5), charge_dir.angle())
+	draw_rect(Rect2(0, -radius, length, radius * 2.0), Color(Paint.RED, 0.22))
+	var steps := int(length / 46.0)
+	for i in range(steps):
+		var x := 34.0 + float(i) * 46.0
+		var on := float(i) / float(steps) < ready
+		var arrow := PackedVector2Array([Vector2(x - 12, -radius * 0.6), Vector2(x + 12, 0), Vector2(x - 12, radius * 0.6)])
+		draw_polyline(arrow, Paint.INK, 14.0, true)
+		draw_polyline(arrow, Paint.RED if on else Paint.PAPER, 7.0, true)
+	draw_set_transform(Vector2.ZERO)

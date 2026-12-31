@@ -9,7 +9,10 @@ signal struck(at: Vector2, heading: float, colour: Color, crit: bool)
 # A rocket reached the end of its flight, by hitting something or by running out.
 signal burst(at: Vector2)
 
-const SKIN := Color(0.10, 0.05, 0.16)
+# How big each shot is to the things it can hit. The drawings below are made to
+# these sizes: what looks like a hit is one, and what looks like a miss is too.
+const HIT := {"orb": 9.0, "bolt": 9.0, "star": 14.0, "pellet": 8.0, "needle": 8.0, "tracer": 9.0, "spear": 12.0, "slug": 9.0,
+	"dart": 11.0, "rocket": 13.0, "flame": 17.0, "disc": 24.0}
 
 var velocity := Vector2.ZERO
 var damage := 10.0
@@ -38,6 +41,7 @@ var heat := 0.0
 var thrower: Node2D = null
 var homebound := false
 var age := 0.0
+var wobble := randf() * TAU
 
 func launch(from: Vector2, direction: Vector2, shot_speed: float, shot_damage: float, shot_life: float, shot_color: Color, shot_pierce: int, is_hostile: bool, is_crit: bool = false) -> void:
 	position = from
@@ -49,8 +53,8 @@ func launch(from: Vector2, direction: Vector2, shot_speed: float, shot_damage: f
 	pierce = shot_pierce
 	hostile = is_hostile
 	crit = is_crit
-	radius = 8.0 if is_hostile else (7.5 if is_crit else 5.5)
 	if is_hostile: look = "orb"
+	resize()
 	collision_layer = Layers.ENEMY_SHOT if is_hostile else Layers.PLAYER_SHOT
 	collision_mask = Layers.WORLD | (Layers.PLAYER if is_hostile else Layers.ENEMY)
 	rotation = velocity.angle()
@@ -67,11 +71,16 @@ func dress(def: Dictionary, from: Node2D) -> void:
 		# Reach is the outward leg, and there is a second one.
 		span *= 2.0
 		life = span
-	if look in ["flame", "disc"]:
-		var shape := $Shape as CollisionShape2D
-		shape.shape = shape.shape.duplicate()
-		shape.shape.radius = 20.0 if look == "disc" else 14.0
+	resize()
 	queue_redraw()
+
+func resize() -> void:
+	radius = float(HIT.get(look, 9.0))
+	var body := get_node_or_null("Shape") as CollisionShape2D
+	if body == null: return
+	var circle := CircleShape2D.new()
+	circle.radius = radius
+	body.shape = circle
 
 func controls(push: float, factor: float) -> void:
 	knock = push
@@ -93,7 +102,8 @@ func _physics_process(delta: float) -> void:
 	position += velocity * delta
 	life -= delta
 	match look:
-		"disc": rotation += delta * 26.0
+		"disc": rotation += delta * 22.0
+		"star": rotation += delta * 9.0
 		"flame":
 			rotation = velocity.angle()
 			velocity *= maxf(0.0, 1.0 - delta * 1.6)
@@ -151,84 +161,91 @@ func _on_body_entered(body: Node2D) -> void:
 		else: finish()
 
 # Everything is drawn pointing along +X and the node does the turning, so a shot
-# is drawn once in its life. A flame is the exception: it swells as it dies.
+# is drawn once in its life. Fire is the exception: it grows as it goes.
 func _draw() -> void:
-	var r := radius
-	var hot := Color(color.r * 1.9, color.g * 1.9, color.b * 1.9)
-	var core := Color(2.0, 2.0, 2.0)
+	var ink := Paint.INK
+	var white := Paint.WHITE
 	match look:
 		"orb":
-			# Theirs. Bigger, slower, inked and one colour, so it is never in
-			# doubt which of the bright things on screen are coming for you.
-			tail(r * 3.6, r * 1.1, 0.5)
-			draw_circle(Vector2.ZERO, r + 5.0, SKIN)
-			draw_circle(Vector2.ZERO, r + 2.0, Color(1.25, color.g * 0.8, color.b * 1.1))
-			draw_circle(Vector2(1.5, -1.5), r * 0.48, Color(1.3, 1.1, 1.2))
-		"star":
-			tail(r * 7.0, r * 1.1, 0.55)
-			var points := PackedVector2Array()
-			for i in range(8): points.append(Vector2.from_angle(TAU * i / 8.0) * (r * 2.3 if i % 2 == 0 else r * 0.95))
-			draw_colored_polygon(points, hot)
-			draw_circle(Vector2.ZERO, r * 0.8, core)
-		"pellet":
-			tail(r * 4.0, r * 0.8, 0.6)
-			draw_circle(Vector2.ZERO, r * 0.95, hot)
-			draw_circle(Vector2.ZERO, r * 0.5, core)
-		"needle":
-			tail(r * 6.5, r * 0.5, 0.7)
-			draw_line(Vector2(-r * 1.6, 0), Vector2(r * 1.4, 0), hot, r * 0.8)
-			draw_line(Vector2(-r * 0.6, 0), Vector2(r * 1.4, 0), core, r * 0.4)
+			# Theirs. One colour, bigger and slower than anything of yours.
+			ball(Vector2.ZERO, 9.0, Paint.RED)
+			tail(26.0, 8.0, Paint.RED)
+		"star": shape(star_points(5, 17.0, 8.0), Paint.YELLOW)
+		"pellet": ball(Vector2.ZERO, 5.5, Paint.ORANGE)
+		"needle": bar(-11.0, 9.0, 3.0, Paint.YELLOW)
 		"tracer":
-			tail(r * 17.0, r * 0.95, 0.75)
-			draw_line(Vector2(-r * 6.0, 0), Vector2(r * 2.6, 0), hot, r * 1.15)
-			draw_line(Vector2(-r * 4.0, 0), Vector2(r * 2.6, 0), core, r * 0.5)
+			tail(64.0, 5.0, white)
+			bar(-13.0, 12.0, 4.5, color)
 		"spear":
-			tail(r * 15.0, r * 1.9, 0.6)
-			draw_colored_polygon(PackedVector2Array([Vector2(r * 5.0, 0), Vector2(-r * 0.5, r * 2.3), Vector2(-r * 1.8, 0), Vector2(-r * 0.5, -r * 2.3)]), hot)
-			draw_colored_polygon(PackedVector2Array([Vector2(r * 4.0, 0), Vector2(0, r * 0.9), Vector2(-r * 1.0, 0), Vector2(0, -r * 0.9)]), core)
+			tail(40.0, 5.0, white)
+			bar(-26.0, 14.0, 2.6, Paint.WOOD_LIGHT)
+			shape(PackedVector2Array([Vector2(28, 0), Vector2(8, 11), Vector2(12, 0), Vector2(8, -11)]), Paint.GREY.lightened(0.4))
+			shape(PackedVector2Array([Vector2(-20, 0), Vector2(-32, 9), Vector2(-26, 0), Vector2(-32, -9)]), Paint.RED)
 		"slug":
-			tail(r * 5.0, r * 1.2, 0.45)
-			draw_circle(Vector2.ZERO, r * 1.75, SKIN)
-			draw_circle(Vector2.ZERO, r * 1.3, color)
-			draw_circle(Vector2(r * 0.3, -r * 0.4), r * 0.5, core)
+			tail(24.0, 5.0, white)
+			bar(-14.0, 12.0, 3.0, Paint.GREY.lightened(0.45))
+			bar(-15.0, -12.0, 8.0, Paint.GREY.lightened(0.45))
 		"dart":
-			tail(r * 6.0, r * 0.8, 0.6)
-			draw_colored_polygon(PackedVector2Array([Vector2(r * 2.6, 0), Vector2(-r * 1.5, r * 1.4), Vector2(-r * 0.7, 0), Vector2(-r * 1.5, -r * 1.4)]), hot)
-			draw_circle(Vector2(r * 0.3, 0), r * 0.5, core)
+			# A bee, from above.
+			for side in [-1.0, 1.0]:
+				draw_set_transform(Vector2(-2, side * 8.0), side * 0.5)
+				draw_circle(Vector2(0, side * 3.0), 8.5, ink, true, -1.0, true)
+				draw_circle(Vector2(0, side * 3.0), 5.0, white, true, -1.0, true)
+			draw_set_transform(Vector2.ZERO)
+			bar(-9.0, 8.0, 7.5, Paint.YELLOW)
+			for x in [-6.0, 1.0]: draw_line(Vector2(x, -6), Vector2(x, 6), ink, 3.4)
+			draw_circle(Vector2(12, -2.6), 1.7, ink)
+			draw_circle(Vector2(12, 2.6), 1.7, ink)
 		"rocket":
-			tail(r * 7.0, r * 1.5, 0.8, Color(2.0, 1.1, 0.3))
-			draw_rect(Rect2(-r * 2.3, -r * 1.35, r * 4.0, r * 2.7), SKIN)
-			draw_circle(Vector2(r * 1.7, 0), r * 1.35, SKIN)
-			draw_rect(Rect2(-r * 1.9, -r * 0.9, r * 3.4, r * 1.8), color)
-			draw_circle(Vector2(r * 1.7, 0), r * 0.9, Color("ff5064"))
+			tail(38.0, 8.0, Paint.YELLOW)
+			tail(24.0, 5.0, Paint.RED)
+			bar(-15.0, 10.0, 7.0, Paint.BLUE)
+			draw_line(Vector2(-4, -7), Vector2(-4, 7), white, 6.0)
+			shape(PackedVector2Array([Vector2(28, 0), Vector2(10, 11), Vector2(10, -11)]), Paint.RED)
 		"flame":
 			var t := clampf(1.0 - life / span, 0.0, 1.0)
-			var size := lerpf(7.0, 30.0, t)
-			var fade := 1.0 - t * t
-			draw_circle(Vector2.ZERO, size, Color(1.6, 0.35 + 0.5 * (1.0 - t), 0.12, 0.38 * fade))
-			draw_circle(Vector2(size * 0.12, 0), size * 0.62, Color(2.1, 1.0 - 0.45 * t, 0.2, 0.55 * fade))
-			draw_circle(Vector2(size * 0.2, 0), size * 0.3, Color(2.4, 2.0, 1.1, 0.8 * fade))
+			# Swells out of the nozzle, then burns down to nothing.
+			var size := flame_size(t)
+			var lick := sin(age * 40.0 + wobble) * size * 0.16
+			shape(PackedVector2Array([Vector2(size * 1.0, 0), Vector2(size * 0.45, size * 0.75), Vector2(-size * 0.4, size * 0.62 + lick), Vector2(-size * 1.35, lick), Vector2(-size * 0.4, -size * 0.62 + lick), Vector2(size * 0.45, -size * 0.75)]), Paint.RED if t > 0.6 else Paint.ORANGE, 3.0)
+			if t < 0.75: draw_circle(Vector2(size * 0.30, 0), size * 0.42, Paint.YELLOW, true, -1.0, true)
 		"disc":
-			var teeth := PackedVector2Array()
-			var inked := PackedVector2Array()
-			for i in range(16):
-				var out := Vector2.from_angle(TAU * i / 16.0)
-				teeth.append(out * (21.0 if i % 2 == 0 else 14.0))
-				inked.append(out * (25.0 if i % 2 == 0 else 17.0))
-			draw_colored_polygon(inked, SKIN)
-			draw_colored_polygon(teeth, Color(0.80, 0.84, 0.95))
-			draw_circle(Vector2.ZERO, 10.0, hot)
-			draw_circle(Vector2.ZERO, 4.5, SKIN)
-			draw_arc(Vector2.ZERO, 23.0, 0.3, 2.4, 14, Color(hot.r, hot.g, hot.b, 0.6), 3.0)
-			draw_arc(Vector2.ZERO, 23.0, PI + 0.3, PI + 2.4, 14, Color(hot.r, hot.g, hot.b, 0.6), 3.0)
+			var art := Icons.texture(Icons.WEAPON_PATH % "disc")
+			draw_texture_rect(art, Rect2(-29, -29, 58, 58), false)
 		_:
-			tail(r * 7.5, r * 1.15, 0.6)
-			draw_circle(Vector2.ZERO, r * 1.25, hot)
-			draw_circle(Vector2(r * 0.3, 0), r * 0.75, core)
-	if crit and not hostile: draw_arc(Vector2.ZERO, r * 2.3, 0.0, TAU, 18, Color(2.0, 1.7, 0.6, 0.9), 2.0)
+			# The popgun's cork.
+			tail(26.0, 4.0, white)
+			bar(-7.0, 7.0, 5.5, Color("e0a765"))
+	if crit and not hostile: draw_arc(Vector2.ZERO, 18.0, 0.0, TAU, 20, Paint.YELLOW, 3.0, true)
 
-# A tapering streak that fades out behind the shot.
-func tail(length: float, half: float, alpha: float, shade: Color = Color(-1, 0, 0)) -> void:
-	var c := Color(color.r * 1.3, color.g * 1.3, color.b * 1.3) if shade.r < 0.0 else shade
-	draw_polygon(PackedVector2Array([Vector2(0, -half), Vector2(-length, 0), Vector2(0, half)]),
-		PackedColorArray([Color(c.r, c.g, c.b, alpha), Color(c.r, c.g, c.b, 0.0), Color(c.r, c.g, c.b, alpha)]))
+static func flame_size(t: float) -> float:
+	return lerpf(9.0, 25.0, minf(1.0, t * 1.7)) * (1.0 - maxf(0.0, t - 0.72) / 0.28 * 0.75)
+
+static func star_points(points: int, outer: float, inner: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in range(points * 2): out.append(Vector2.from_angle(PI * i / float(points)) * (outer if i % 2 == 0 else inner))
+	return out
+
+func shape(points: PackedVector2Array, fill: Color, ink: float = 4.0) -> void:
+	var loop := points.duplicate()
+	loop.append(points[0])
+	loop.append(points[1])
+	draw_polyline(loop, Paint.INK, ink * 2.0, true)
+	draw_colored_polygon(points, fill)
+
+func ball(at: Vector2, r: float, fill: Color) -> void:
+	draw_circle(at, r + 4.0, Paint.INK, true, -1.0, true)
+	draw_circle(at, r, fill, true, -1.0, true)
+	draw_circle(at + Vector2(-r, -r) * 0.32, r * 0.28, Paint.WHITE, true, -1.0, true)
+
+# A rounded bar from x to x, `half` thick each side.
+func bar(from: float, to: float, half: float, fill: Color) -> void:
+	for pass_at in [[4.0, Paint.INK], [0.0, fill]]:
+		var h: float = half + pass_at[0]
+		draw_line(Vector2(from, 0), Vector2(to, 0), pass_at[1], h * 2.0)
+		draw_circle(Vector2(from, 0), h, pass_at[1], true, -1.0, true)
+		draw_circle(Vector2(to, 0), h, pass_at[1], true, -1.0, true)
+
+# A flat streak behind the shot, tapering to a point.
+func tail(length: float, half: float, fill: Color) -> void:
+	draw_colored_polygon(PackedVector2Array([Vector2(0, -half), Vector2(-length, 0), Vector2(0, half)]), fill)

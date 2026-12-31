@@ -64,6 +64,7 @@ move_right={
 2d_physics/layer_4="PlayerShot"
 2d_physics/layer_5="Pickup"
 2d_physics/layer_6="EnemyShot"
+2d_physics/layer_7="Scenery"
 
 [physics]
 
@@ -74,6 +75,5 @@ common/physics_interpolation=true
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="mobile"
 textures/canvas_textures/default_texture_filter=2
-viewport/hdr_2d=true
 anti_aliasing/quality/msaa_2d=1
-environment/defaults/default_clear_color=Color(0.03, 0.02, 0.07, 1)
+environment/defaults/default_clear_color=Color(0.169, 0.106, 0.133, 1)

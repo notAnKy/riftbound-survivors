@@ -4,7 +4,7 @@ extends SceneTree
 # Run: godot --headless --script res://tests/integration_test.gd
 
 var failures := 0
-const EXPECTED_CHECKS := 445
+const EXPECTED_CHECKS := 467
 var checks := 0
 
 func _initialize() -> void:
@@ -116,6 +116,9 @@ const TESTS := [
 	"test_new_items",
 	"test_dash_is_untouchable",
 	"test_nova_clears_the_air",
+	"test_fork_in_the_road",
+	"test_mercy_after_a_hit",
+	"test_slimes_keep_hopping",
 	"test_new_enemies",
 	"test_boss_riftlord",
 	"test_boss_voidcaller",
@@ -322,7 +325,7 @@ func test_balance_curve() -> void:
 	var r1 := Balance.enemy_hp(1, husk)
 	var r10 := Balance.enemy_hp(10, husk)
 	check("round 1 enemies die to a few shots (%.0f hp)" % r1, r1 < 45.0)
-	check("round 10 is a step up without being a wall (%.0f hp)" % r10, r10 > 200.0 and r10 < 900.0)
+	check("round 10 is a step up without being a wall (%.0f hp)" % r10, r10 > r1 * 5.0 and r10 < 400.0)
 	# The bug this replaces: boss HP was linear while every enemy compounded, so
 	# a wave-20 brute ended up with 2.4x the final boss's health and the wave-5
 	# boss died in about two seconds. A boss has to outweigh the fattest thing
@@ -338,7 +341,7 @@ func test_balance_curve() -> void:
 	check("a boss outweighs its wave's brute throughout (%s)" % ("ok" if outweighs else worst), outweighs)
 	# And is still killable: a fight, not a wall.
 	check("boss at round 5 is a fight, not a wall (%.0f hp)" % Balance.boss_hp(5),
-		Balance.boss_hp(5) > 3500.0 and Balance.boss_hp(5) < 8000.0)
+		Balance.boss_hp(5) > 2500.0 and Balance.boss_hp(5) < 8000.0)
 	check("and it hits harder than the crowd it arrives with (%.0fx)" % Balance.BOSS_DAMAGE,
 		Balance.BOSS_DAMAGE > 1.0)
 	var need := Balance.XP_FIRST_LEVEL
@@ -620,6 +623,11 @@ func test_nova() -> void:
 	for enemy in s.actors.get_children():
 		s.actors.remove_child(enemy)
 		enemy.queue_free()
+	# Their own gun would join in.
+	var none: Array[Weapon] = []
+	s.weapons = none
+	for body in s.arena.get_children():
+		if body is StaticBody2D: body.collision_layer = 0
 	s.round_phase = "cleanup"
 	var near = s.spawn_enemy(EnemyCatalog.all()[0], s.player.position + Vector2(90, 0), false)
 	var far = s.spawn_enemy(EnemyCatalog.all()[0], s.player.position + Vector2(Balance.NOVA_RADIUS + 260.0, 0), false)
@@ -633,11 +641,21 @@ func test_nova() -> void:
 	var near_at: Vector2 = near.position
 	s.nova_cooldown = 0.0
 	s.rift_nova()
-	check("the nova spawns a visible blast", s.get_node_or_null("NovaBlast") != null)
+	check("nothing is hurt until it lands", is_equal_approx(near.hp, near_hp))
+	var seen := false
+	for i in range(40):
+		await step(1)
+		seen = seen or s.get_node_or_null("NovaBlast") != null
+		if seen: break
+	check("the nova spawns a visible blast", seen)
 	check("it damages what is inside the ring (%.0f -> %.0f)" % [near_hp, near.hp], near.hp < near_hp)
 	check("and spares what is outside it", is_equal_approx(far.hp, far_hp))
-	await step(10)
-	check("it throws enemies outward (%.0fpx)" % near.position.distance_to(near_at), near.position.distance_to(near_at) > 20.0)
+	# Watched all the way, because it starts walking back as soon as it lands.
+	var thrown := 0.0
+	for i in range(12):
+		await step(1)
+		thrown = maxf(thrown, near.position.distance_to(near_at))
+	check("it throws enemies outward (%.0fpx)" % thrown, thrown > 20.0)
 	check("the nova goes on cooldown (%.1fs)" % s.nova_cooldown, s.nova_cooldown > 0.0)
 	await step(45)
 	check("the blast cleans itself up", s.get_node_or_null("NovaBlast") == null)
@@ -814,6 +832,9 @@ func test_damage_numbers() -> void:
 	for enemy in s.actors.get_children():
 		s.actors.remove_child(enemy)
 		enemy.queue_free()
+	# Their own gun would join in.
+	var none: Array[Weapon] = []
+	s.weapons = none
 	s.round_phase = "cleanup"
 	var mob = s.spawn_enemy(EnemyCatalog.all()[0], s.player.position + Vector2(150, 0), false)
 	mob.max_hp = 1000000.0
@@ -1097,11 +1118,10 @@ func test_between_wave_healing() -> void:
 	var before: float = s.player.hp
 	s.finish_wave()
 	var gained: float = s.player.hp - before
-	# Deliberately modest. It exists so chip damage does not carry across a
-	# whole run untouched, not so a wave clear undoes the wave -- the second
-	# pass on healing cut it after "I take damage and heal immediately".
+	# Each wave is its own question, so most of what a bad one cost comes back,
+	# but not all of it.
 	check("clearing a wave pays back some of the bar (%.0f hp)" % gained,
-		gained > s.player.max_hp * 0.10 and gained < s.player.max_hp * 0.25)
+		gained > s.player.max_hp * 0.30 and gained < s.player.max_hp * 0.60)
 	check("but not a full refill (%.0f/%.0f)" % [s.player.hp, s.player.max_hp], s.player.hp < s.player.max_hp)
 	s.player.hp = s.player.max_hp
 	s.finish_wave()
@@ -1256,7 +1276,8 @@ func test_crowd_control() -> void:
 	var quick_from: Vector2 = quick.position
 	var slow_from: Vector2 = slowed.position
 	slowed.chill(0.4, 5.0)
-	await step(12)
+	# Long enough for several hops each: a slime only travels while it is in the air.
+	await step(90)
 	var quick_moved: float = quick.position.distance_to(quick_from)
 	var slow_moved: float = slowed.position.distance_to(slow_from)
 	check("a chilled enemy covers less ground (%.0f vs %.0fpx)" % [slow_moved, quick_moved],
@@ -1824,6 +1845,8 @@ func test_coop_down_and_revive() -> void:
 	var ended := [false]
 	s.run_ended.connect(func() -> void: ended[0] = true)
 
+	s.seat(0).player.mercy = 0.0
+	s.seat(0).stats.set_stat("dodge", 0.0)
 	s.seat(0).player.hurt(1000000.0)
 	await step(2)
 	check("a killed player goes down, not out (%s)" % str(ended[0]), s.seat(0).downed and not ended[0])
@@ -1841,9 +1864,13 @@ func test_coop_down_and_revive() -> void:
 	await step(1)
 	check("and they can be hit again", s.seat(0).player.collision_layer != 0)
 
+	s.seat(0).player.mercy = 0.0
+	s.seat(0).stats.set_stat("dodge", 0.0)
 	s.seat(0).player.hurt(1000000.0)
 	await step(2)
 	check("one down is still not the end", not ended[0])
+	s.seat(1).player.mercy = 0.0
+	s.seat(1).stats.set_stat("dodge", 0.0)
 	s.seat(1).player.hurt(1000000.0)
 	await step(2)
 	check("the run ends only when both are down", ended[0])
@@ -1996,14 +2023,19 @@ func test_melee_archetype() -> void:
 	var front_hp: float = front.hp
 	var behind_hp: float = behind.hp
 	var far_hp: float = far.hp
-	var was: Vector2 = front.position
 	s.swing_melee(s.me, blade, front, reach)
+	check("nothing is hurt before the blade gets there", is_equal_approx(front.hp, front_hp))
+	var thrown := 0.0
+	var nearest := INF
+	for i in range(12):
+		await step(1)
+		nearest = minf(nearest, front.position.distance_to(s.player.position))
+		thrown = maxf(thrown, front.position.distance_to(s.player.position) - nearest)
 	check("a melee swing hits what is in front (%.0f -> %.0f)" % [front_hp, front.hp], front.hp < front_hp)
 	check("it spares what is behind", is_equal_approx(behind.hp, behind_hp))
 	check("and what is out of reach", is_equal_approx(far.hp, far_hp))
-	check("it spawns a visible swing", s.get_node_or_null("MeleeSwing") != null)
-	await step(8)
-	check("it knocks the target back (%.0fpx)" % front.position.distance_to(was), front.position.distance_to(was) > 10.0)
+	check("it hits once and not once a frame", is_equal_approx(front_hp - front.hp, blade.damage(s.stats)) or front_hp - front.hp <= blade.damage(s.stats) * 2.1)
+	check("it knocks the target back (%.0fpx)" % thrown, thrown > 10.0)
 	check("melee fires no projectile", s.shots.get_child_count() == 0)
 	game.free()
 
@@ -2162,6 +2194,8 @@ func test_enemy_roster() -> void:
 	# it to -- the warning ring is the whole point and it needs time to be seen.
 	s.round_phase = "combat"
 	s.round_time_left = 99.0
+	s.player.mercy = 0.0
+	s.stats.set_stat("dodge", 0.0)
 	s.player.hp = s.player.max_hp
 	s.on_enemy_died(s.player.position + Vector2(20, 0), 1, false, bloater)
 	check("the blast does not land on the death frame (%.0f hp)" % s.player.hp,
@@ -2394,6 +2428,7 @@ func test_new_items() -> void:
 	clear_field(s)
 	var row := line_up(s, 1, 70.0, 0.0)
 	s.swing_melee(s.me, Weapon.new("blade", 1), row[0], 150.0)
+	await step(10)
 	check("an ember heart sets what it hits alight", row[0].burn_timer > 0.0)
 	# Four a second is four a second, whatever the bullet that carried it does.
 	row[0].burn_timer = 0.0
@@ -2403,6 +2438,8 @@ func test_new_items() -> void:
 		row[0].burn_timer > 0.0 and is_equal_approx(row[0].burn_rate, s.stats.burn_per_second()))
 	s.add_item("spike_shell")
 	row[0].burn_timer = 0.0
+	# The swing and the bullet have both shoved it by now.
+	row[0].position = s.player.position + Vector2(70, 0)
 	var before: float = row[0].hp
 	s.on_player_hit(s.me)
 	check("spikes answer a hit (%.0f)" % (before - row[0].hp), row[0].hp < before)
@@ -2431,13 +2468,85 @@ func test_dash_is_untouchable() -> void:
 	Engine.time_scale = 1.0
 	game.free()
 
+func test_fork_in_the_road() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.round_number = 1
+	check("most waves have one way in", not s.fork_ahead())
+	s.round_number = int(Balance.FORKS[0]) - 1
+	check("some have three", s.fork_ahead() and s.roads.size() == 3)
+	check("the ordinary road is always first", String(s.roads[0].id) == "main")
+	check("and the other two differ", String(s.roads[1].id) != String(s.roads[2].id))
+	s.round_phase = "shop"
+	game.state = "shop"
+	game.leave_shop()
+	check("leaving the market leads to the fork", game.state == "fork" and s.round_number == int(Balance.FORKS[0]) - 1)
+	check("every sign can be chosen", game.menu_items().size() == 3)
+	s.roads[1] = RoadCatalog.ALL[4]
+	game.handle_menu_action("road_1")
+	check("choosing one starts the wave", game.state == "playing" and s.round_number == int(Balance.FORKS[0]))
+	var mob = s.spawn_enemy(EnemyCatalog.all()[0], s.player.position + Vector2(400, 0), false)
+	s.road = {}
+	var other = s.spawn_enemy(EnemyCatalog.all()[0], s.player.position + Vector2(500, 0), false)
+	check("the uphill road makes them tougher (%.1f, %.1f)" % [mob.max_hp, other.max_hp], is_equal_approx(mob.max_hp, other.max_hp * 1.3))
+	s.road = RoadCatalog.ALL[1]
+	s.pay_road()
+	check("a sale road takes money off", is_equal_approx(s.me.shop.discount, Balance.ROAD_SALE) and s.road.is_empty())
+	var held: int = s.me.items.size()
+	s.road = RoadCatalog.ALL[2]
+	s.pay_road()
+	check("a prize road pays an item", s.me.items.size() == held + 1 and is_zero_approx(s.me.shop.discount))
+	for wave in Balance.FORKS: check("no fork in front of boss wave %d" % wave, wave % 5 != 0)
+	Engine.time_scale = 1.0
+	game.free()
+
+func test_slimes_keep_hopping() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	for body in s.arena.get_children():
+		if body is StaticBody2D: body.collision_layer = 0
+	var mobs: Array = []
+	for id in ["husk", "brute", "splitter", "marauder"]:
+		for i in range(4):
+			var mob = s.spawn_enemy(EnemyCatalog.get_enemy(id), s.player.position + Vector2.from_angle(float(mobs.size()) * 0.39) * 600.0, false)
+			mob.collision_mask = 0
+			mobs.append([mob, mob.position])
+	await step(120)
+	var worst := INF
+	for pair in mobs: worst = minf(worst, pair[0].position.distance_to(pair[1]) / (pair[0].speed * Balance.PACE * 2.0))
+	check("every slime keeps up its hop (slowest at %.0f%% of its speed)" % (worst * 100.0), worst > 0.6)
+	game.free()
+
+func test_mercy_after_a_hit() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	tough_enemy(s, s.player.position + Vector2(900, 0))
+	s.stats.set_stat("dodge", 0.0)
+	var full: float = s.player.hp
+	for i in range(5): s.player.hurt(10.0)
+	var once: float = full - s.player.hp
+	check("five bites in one instant count once (%.0f)" % once, once > 0.0 and once <= 10.0)
+	s.player.mercy = 0.0
+	s.player.hurt(10.0)
+	check("and the next one lands when the moment has passed", full - s.player.hp > once)
+	game.free()
+
 func test_nova_clears_the_air() -> void:
 	var game = await fresh_game()
 	var s = game.session
 	clear_field(s)
+	# Something has to be left alive, or the wave ends before the stomp does.
+	tough_enemy(s, s.player.position + Vector2(900, 0))
 	s.on_enemy_shot(s.player.position + Vector2(120, 0), Vector2.LEFT, 5.0, 10.0)
 	s.on_enemy_shot(s.player.position + Vector2(Balance.NOVA_RADIUS + 200.0, 0), Vector2.LEFT, 5.0, 10.0)
+	s.nova_cooldown = 0.0
 	s.rift_nova()
+	for i in range(90):
+		await step(1)
+		if s.get_node_or_null("NovaBlast") != null: break
 	await step(2)
 	check("a nova swats the bullets around it and no others (%d left)" % s.shots.get_child_count(), s.shots.get_child_count() == 1)
 	Engine.time_scale = 1.0

@@ -18,12 +18,12 @@ func setup(at: Vector2, value: float, is_crit: bool) -> void:
 	amount = int(round(value))
 	crit = is_crit
 	label = str(maxi(1, amount))
-	shade = Color("ffd83d") if crit else Color.WHITE
-	size = 46 if crit else 29
+	shade = Color("ffd23f") if crit else Paint.WHITE
+	size = 44 if crit else 27
 	toss(at)
 
 # A word or a signed number that is not damage dealt: a dodge, a heal, a wound.
-func announce(at: Vector2, text: String, colour: Color, pixels: int = 28) -> void:
+func announce(at: Vector2, text: String, colour: Color, pixels: int = 26) -> void:
 	label = text
 	shade = colour
 	size = pixels
@@ -52,13 +52,12 @@ func pose() -> void:
 	var t := clampf(age / LIFETIME, 0.0, 1.0)
 	# In from oversize, settle, hold, then shrink away rather than ghost out.
 	var pop := lerpf(1.75 if crit else 1.4, 1.0, 1.0 - pow(1.0 - minf(1.0, t * 6.0), 2.0))
-	if t > 0.65: pop *= 1.0 - (t - 0.65) / 0.35 * 0.75
+	if t > 0.65: pop *= 1.0 - (t - 0.65) / 0.35 * 0.95
 	scale = Vector2.ONE * pop
-	modulate.a = 1.0 if t < 0.7 else 1.0 - (t - 0.7) / 0.3
 
 func _draw() -> void:
-	var font := Fonts.body()
+	var font := Fonts.display()
 	var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var at := Vector2(-width * 0.5, float(size) * 0.33)
-	draw_string_outline(font, at + Vector2(0, 2), label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 11 if crit else 9, Color("170d24"))
+	draw_string_outline(font, at + Vector2(0, 1.5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 13 if crit else 10, Paint.INK)
 	draw_string(font, at, label, HORIZONTAL_ALIGNMENT_LEFT, -1, size, shade)

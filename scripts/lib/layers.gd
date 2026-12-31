@@ -8,3 +8,5 @@ const ENEMY := 1 << 2
 const PLAYER_SHOT := 1 << 3
 const PICKUP := 1 << 4
 const ENEMY_SHOT := 1 << 5
+# Trees and rocks: bodies walk round them, shots fly over.
+const SCENERY := 1 << 6

@@ -1,226 +1,211 @@
 extends SceneTree
 
-# Every weapon and item icon, plus the particle atlas, in the same lit and
-# heavily outlined style the actors use.
+# Weapons, items, interface marks and the shapes effects are made of.
 #
 #   godot --headless --path . --script res://tests/draw_icons.gd
 #
 # Weapons POINT +X. The rack turns each one to weapon.aim, so an icon drawn any
 # other way fires backwards. Items never rotate.
 
-const SIZE := 192
-const INK := "#1b1029"
+const Pen := preload("res://tests/art/pen.gd")
+const INK := Pen.INK
+# Icons are seen smaller than slimes, so they are inked heavier: at the size
+# each is used, both outlines come out the same width on screen.
+const W := 16.0
 
-# Every material is a vertical gradient: name -> [light, dark].
-const MATERIALS := {
-	"steel": ["#dfe7f7", "#6b7694"], "dark": ["#6d7899", "#2f3452"], "gold": ["#fff0a0", "#f2a01f"],
-	"wood": ["#d99a5e", "#7a4326"], "red": ["#ff9a8a", "#d11f45"], "cyan": ["#c4fbff", "#1fa6e8"],
-	"violet": ["#ead6ff", "#7038e0"], "mint": ["#d8fff0", "#1fb889"], "orange": ["#ffd9a0", "#f0621f"],
-	"pink": ["#ffdcec", "#e8397f"], "white": ["#ffffff", "#c3cde4"], "lime": ["#efffb0", "#6fc21f"],
-	"void": ["#8a5cf5", "#2a0f6b"], "bone": ["#fffaf0", "#d9c49a"],
-}
+const STEEL := ["#dfe3ee", "#a9afc4"]
+const DARK := ["#6b6879", "#4b4857"]
+const WOOD := ["#c98a4e", "#9b6233"]
+const RED := ["#e8604f", "#bb4038"]
+const GOLD := ["#f9cb4d", "#d59a2a"]
+const BLUE := ["#77b8e8", "#4b8cc0"]
+const GREEN := ["#94c95a", "#6b9b3c"]
+const PURPLE := ["#ab82d8", "#8059b0"]
+const CREAM := ["#fff3d6", "#e0c795"]
+const PINK := ["#f7a8bd", "#d67a95"]
+const ORANGE := ["#f59b43", "#cc7128"]
+const BROWN := ["#a5714a", "#7a4e30"]
 
-static func defs() -> String:
-	var out := "<defs>"
-	for id in MATERIALS:
-		out += "<linearGradient id='%s' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%s'/><stop offset='1' stop-color='%s'/></linearGradient>" % [id, MATERIALS[id][0], MATERIALS[id][1]]
-	return out + "</defs>"
+static func s(d: String, c: Array, inside: String = "", w: float = W, shift: Vector2 = Vector2(-8, -11)) -> String:
+	return Pen.solid(d, c[0], c[1], inside, w, shift)
+
+static func box(x: float, y: float, w: float, h: float, r: float = 8.0) -> String:
+	return "M%.1f,%.1f h%.1f q%.1f,0 %.1f,%.1f v%.1f q0,%.1f %.1f,%.1f h%.1f q%.1f,0 %.1f,%.1f v%.1f q0,%.1f %.1f,%.1f Z" % [
+		x + r, y, w - r * 2, r, r, r, h - r * 2, r, -r, r, -(w - r * 2), -r, -r, -r, -(h - r * 2), -r, r, -r]
+
+static func round_at(x: float, y: float, r: float) -> String:
+	return "M%.1f,%.1f a%.1f,%.1f 0 1,0 %.1f,0 a%.1f,%.1f 0 1,0 %.1f,0 Z" % [x - r, y, r, r, r * 2, r, r, -r * 2]
+
+static func glint(x: float, y: float, w: float = 13.0, h: float = 7.0, turn: float = -40.0) -> String:
+	return Pen.dot(x, y, w, h, "#ffffff", 0.0, turn)
 
 static func icon(content: String, turn: float = 0.0, scale: float = 1.0) -> String:
-	return ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-128 -128 256 256' width='256' height='256'>" + defs()
-		+ "<g transform='rotate(%.1f) scale(%.2f)'>%s</g></svg>" % [turn, scale, content])
-
-static func p(d: String, mat: String, w: float = 9.0) -> String:
-	var fill := "url(#%s)" % mat if MATERIALS.has(mat) else mat
-	return "<path d='%s' fill='%s' stroke='%s' stroke-width='%.1f' stroke-linejoin='round' stroke-linecap='round'/>" % [d, fill, INK, w]
-
-static func r(x: float, y: float, w: float, h: float, mat: String, rx: float = 8.0, stroke: float = 9.0) -> String:
-	var fill := "url(#%s)" % mat if MATERIALS.has(mat) else mat
-	return "<rect x='%.1f' y='%.1f' width='%.1f' height='%.1f' rx='%.1f' fill='%s' stroke='%s' stroke-width='%.1f' stroke-linejoin='round'/>" % [x, y, w, h, rx, fill, INK, stroke]
-
-static func c(x: float, y: float, rad: float, mat: String, stroke: float = 9.0) -> String:
-	var fill := "url(#%s)" % mat if MATERIALS.has(mat) else mat
-	return "<circle cx='%.1f' cy='%.1f' r='%.1f' fill='%s' stroke='%s' stroke-width='%.1f'/>" % [x, y, rad, fill, INK, stroke]
-
-static func l(d: String, colour: String, w: float, opacity: float = 1.0) -> String:
-	return "<path d='%s' fill='none' stroke='%s' stroke-width='%.1f' stroke-linecap='round' stroke-linejoin='round' opacity='%.2f'/>" % [d, colour, w, opacity]
-
-# Outline then core: for springs, cables, anything that is itself a line.
-static func tube(d: String, colour: String, w: float) -> String:
-	return l(d, INK, w + 14.0) + l(d, colour, w)
-
-static func lit(d: String, opacity: float = 0.7) -> String:
-	return "<path d='%s' fill='#ffffff' opacity='%.2f'/>" % [d, opacity]
-
-static func star(cx: float, cy: float, outer: float, inner: float, points: int, turn: float = 0.0) -> String:
-	var d := ""
-	for i in range(points * 2):
-		var a := turn - PI * 0.5 + PI * float(i) / float(points)
-		var rad := outer if i % 2 == 0 else inner
-		d += "%s%.1f,%.1f " % ["M" if i == 0 else "L", cx + cos(a) * rad, cy + sin(a) * rad]
-	return d + "Z"
+	return Pen.doc(Pen.group(content, Vector2.ZERO, turn, scale))
 
 # --- weapons -----------------------------------------------------------------
 
 static func weapons() -> Dictionary:
-	return {
-		"pistol": icon(p("M-62,8 L-30,8 L-44,72 L-82,72 Z", "dark") + p("M-86,-38 H46 L62,-26 V6 L46,16 H-78 L-92,4 Z", "steel")
-			+ r(-34, -24, 66, 24, "cyan", 11) + lit("M-24,-19 H22 V-14 H-24 Z") + r(56, -26, 32, 30, "dark", 5) + r(84, -32, 16, 42, "cyan", 6)
-			+ l("M-70,-24 V2 M-56,-24 V2", INK, 5.0) + l("M-26,18 Q-22,38 -40,38", INK, 7.0)),
-		"wand": icon(tube("M-108,0 H36", "#a0643c", 14) + l("M-96,-3 H24", "#e0a878", 4.0) + r(-60, -13, 14, 26, "gold", 4, 7) + r(-100, -13, 14, 26, "gold", 4, 7)
-			+ p("M30,-10 C46,-46 90,-52 112,-30 C92,-32 84,-24 82,-14 Z M30,10 C46,46 90,52 112,30 C92,32 84,24 82,14 Z", "gold")
-			+ p("M44,0 L72,-24 L106,0 L72,24 Z", "violet") + lit("M54,-2 L72,-17 L78,-4 Z")),
-		"shotgun": icon(p("M-116,2 L-60,-26 L-34,-22 V16 L-66,24 L-104,52 Z", "wood") + r(-44, -34, 58, 54, "dark", 8) + r(6, -36, 104, 24, "steel", 7) + r(6, -8, 104, 24, "steel", 7)
-			+ r(24, 10, 52, 22, "wood", 8) + r(96, -42, 16, 64, "gold", 5) + lit("M14,-30 H90 V-26 H14 Z") + c(-16, -8, 10, "red", 6) + l("M-30,22 Q-26,42 -46,40", INK, 7.0)),
-		"smg": icon(p("M-30,12 L2,12 L-4,78 L-36,78 Z", "dark") + p("M28,8 H52 L48,56 H30 Z", "gold") + tube("M-114,-14 H-76 M-112,-14 V26", "#6d7899", 8)
-			+ p("M-80,-36 H52 L64,-20 V8 L52,18 H-72 L-84,6 Z", "mint") + r(58, -20, 46, 20, "dark", 5) + l("M68,-10 H92", "#d8fff0", 5.0)
-			+ lit("M-68,-30 H42 V-23 H-68 Z", 0.8) + l("M-58,0 H-10", INK, 6.0) + c(22, -4, 8, "red", 5) + r(-50, -50, 44, 14, "dark", 5, 7)),
-		"rifle": icon(p("M-120,-2 L-70,-18 L-40,-16 V16 L-72,20 L-108,40 Z", "dark") + r(-52, -26, 82, 44, "steel", 9) + r(24, -16, 96, 20, "dark", 5)
-			+ r(38, -22, 12, 32, "cyan", 4, 7) + r(62, -22, 12, 32, "cyan", 4, 7) + r(86, -22, 12, 32, "cyan", 4, 7)
-			+ r(-40, -56, 66, 24, "dark", 10) + c(20, -44, 11, "cyan", 7) + p("M-40,18 H-14 L-24,60 H-50 Z", "dark") + lit("M-44,-20 H22 V-14 H-44 Z") + l("M-30,2 H12", "#1fa6e8", 7.0)),
-		"lance": icon(tube("M-118,0 H20", "#8a3a4a", 13) + l("M-108,-3 H10", "#d9808a", 4.0) + p("M-6,0 L12,-48 L34,-14 Z M-6,0 L12,48 L34,14 Z", "dark")
-			+ p("M14,-22 L74,-20 L122,0 L74,20 L14,22 L28,0 Z", "orange") + lit("M34,-14 L72,-13 L104,-2 H40 Z") + r(-4, -15, 18, 30, "gold", 5, 7) + r(-86, -12, 14, 24, "gold", 4, 7)),
-		"scatter": icon(p("M-112,-30 H-44 V34 H-112 Z", "dark") + p("M-50,-28 H18 L74,-54 L98,-46 V46 L74,54 L18,28 H-50 Z", "gold") + "<ellipse cx='88' cy='0' rx='17' ry='44' fill='#3a1424' stroke='%s' stroke-width='9'/>" % INK
-			+ l("M-30,-28 V28 M-8,-28 V28", INK, 6.0) + lit("M-38,-20 H16 L66,-42 V-34 L18,-12 H-38 Z") + r(-104, -48, 40, 18, "red", 5) + p("M-78,34 H-46 L-56,76 H-88 Z", "wood") + c(88, -16, 7, "orange", 4) + c(88, 14, 8, "orange", 4)),
-		"blade": icon(c(-108, 0, 12, "red", 7) + tube("M-94,0 H-56", "#7a4326", 14) + p("M-58,-38 C-38,-30 -38,30 -58,38 C-32,40 -24,22 -24,0 C-24,-22 -32,-40 -58,-38 Z", "gold")
-			+ p("M-30,-18 C20,-32 72,-34 120,-2 C80,6 40,20 -30,18 Z", "pink") + lit("M-20,-11 C22,-24 66,-25 102,-5 C60,-12 20,-10 -20,-2 Z", 0.85) + l("M-14,6 C20,6 40,4 62,0", "#b01858", 5.0)),
-		"hammer": icon(tube("M-118,0 H36", "#a0643c", 16) + l("M-108,-4 H20", "#e0a878", 4.0) + r(-116, -14, 26, 28, "dark", 6, 7) + p("M18,-62 H86 L102,-48 V48 L86,62 H18 L30,34 V-34 Z", "steel")
-			+ p("M84,-62 H100 L118,-44 V44 L100,62 H84 Z", "orange") + lit("M34,-52 H78 V-42 H36 Z") + c(58, 0, 16, "orange", 7) + lit("M50,-6 a10,10 0 0 1 12,-6 l-2,8 Z")),
-		"seeker": icon(p("M-60,-18 L-112,-52 L-92,0 L-112,52 L-60,18 Z", "red") + p("M-20,-22 L-50,-62 L-64,-20 Z M-20,22 L-50,62 L-64,20 Z", "mint") + p("M-70,-24 H34 C70,-22 98,-10 118,0 C98,10 70,22 34,24 H-70 Z", "white")
-			+ p("M46,-23 C76,-19 100,-9 118,0 C100,9 76,19 46,23 Z", "mint") + c(8, 0, 13, "cyan", 7) + lit("M-60,-16 H30 V-10 H-60 Z") + r(-80, -18, 16, 36, "dark", 5, 7)),
-		"orb": icon("<ellipse cx='0' cy='0' rx='108' ry='34' fill='none' stroke='%s' stroke-width='20' transform='rotate(-24)'/>" % INK + "<ellipse cx='0' cy='0' rx='108' ry='34' fill='none' stroke='#c9a2ff' stroke-width='8' transform='rotate(-24)'/>"
-			+ c(0, 0, 58, "void", 10) + "<path d='M-34,20 C-20,-10 10,4 18,-24 C40,-4 22,34 -8,34 C-22,34 -30,28 -34,20 Z' fill='#d9b8ff' opacity='0.55'/>" + lit("M-34,-24 a40,40 0 0 1 30,-20 l2,12 a34,34 0 0 0 -22,16 Z", 0.9)
-			+ "<path d='M-98.6,43.9 A108,34 -24 0 0 98.6,-43.9' fill='none' stroke='%s' stroke-width='20'/><path d='M-98.6,43.9 A108,34 -24 0 0 98.6,-43.9' fill='none' stroke='#ead6ff' stroke-width='8'/>" % INK + c(98, -44, 13, "gold", 7)),
-		"tesla": icon(tube("M-114,0 H-60", "#7a4326", 20) + r(-66, -30, 46, 60, "dark", 9) + r(-20, -10, 96, 20, "steel", 6) + r(-10, -30, 14, 60, "gold", 6, 7) + r(16, -26, 14, 52, "gold", 6, 7) + r(42, -22, 14, 44, "gold", 6, 7)
-			+ c(92, 0, 25, "cyan", 9) + lit("M78,-8 a16,16 0 0 1 14,-10 l1,8 a10,10 0 0 0 -8,6 Z", 0.95) + p("M-50,-18 L-34,-18 L-42,-4 H-30 L-52,22 L-46,4 H-56 Z", "gold", 5.0)),
-		"launcher": icon(p("M-116,-34 L-84,-26 V26 L-116,34 Z", "dark") + r(-88, -26, 150, 52, "lime", 10) + r(56, -36, 26, 72, "dark", 7) + p("M80,-24 C104,-20 118,-10 122,0 C118,10 104,20 80,24 Z", "red")
-			+ r(-46, -54, 50, 26, "dark", 7) + c(-2, -42, 8, "red", 5) + p("M-40,26 H-10 L-18,72 H-48 Z", "wood") + lit("M-78,-18 H50 V-10 H-78 Z") + r(14, -26, 14, 52, "gold", 3, 7)),
-		"flamer": icon(c(-66, 26, 38, "red", 9) + lit("M-92,16 a28,28 0 0 1 20,-16 l2,9 a22,22 0 0 0 -14,11 Z", 0.8) + r(-98, -34, 112, 38, "steel", 9) + r(8, -24, 76, 22, "dark", 6) + p("M78,-38 H98 L112,-28 V2 L98,12 H78 Z", "orange")
-			+ tube("M-34,40 C0,48 16,24 22,2", "#f2a01f", 7) + lit("M-88,-27 H4 V-20 H-88 Z") + p("M96,-13 C110,-34 116,-24 126,-14 C116,-2 106,0 96,-13 Z", "gold", 5.0) + l("M-60,-14 H-14", INK, 6.0)),
-		"disc": icon(p(star(0, 0, 112, 66, 8, 0.2), "steel") + c(0, 0, 62, "pink", 9) + lit("M-44,-20 a48,48 0 0 1 36,-28 l2,12 a36,36 0 0 0 -26,22 Z", 0.85) + c(0, 0, 25, "dark", 9) + c(0, 0, 8, "pink", 5)),
-	}
+	var out := {}
+	out["pistol"] = icon(s("M-62,-4 L-84,74 C-70,88 -46,88 -36,76 L-16,16 Z", WOOD)
+		+ Pen.line("M-30,20 C-22,46 6,44 12,18", 12.0) + s(box(-88, -44, 176, 60, 12), STEEL, Pen.line("M-70,-44 V20 M-56,-44 V20", 7.0))
+		+ s(box(78, -36, 26, 40, 6), RED), 0.0, 1.0)
+	out["wand"] = icon(s(box(-112, -13, 140, 26, 10), BROWN) + s(box(-112, -15, 34, 30, 8), GOLD)
+		+ s(Pen.star(60, 0, 62, 28, 5, PI * 0.5), GOLD, glint(48, -16)))
+	out["shotgun"] = icon(s("M-50,-26 L-118,6 C-126,30 -116,48 -98,48 L-40,20 Z", WOOD) + s(box(-58, -30, 178, 26, 6), DARK) + s(box(-58, -8, 178, 26, 6), DARK)
+		+ s(box(4, -2, 62, 36, 10), WOOD, Pen.line("M22,2 V30 M38,2 V30 M52,2 V30", 5.0)) + s(box(-66, -34, 40, 56, 8), STEEL))
+	out["smg"] = icon(s("M-58,8 L-74,66 C-62,78 -46,76 -38,66 L-24,12 Z", WOOD) + s(round_at(26, 46, 36), DARK, Pen.dot(26, 46, 10, 10, "#a9afc4", 7.0))
+		+ s(box(-78, -34, 124, 54, 10), DARK, Pen.line("M-50,-14 H16", 8.0, "#8d8a9b")) + s(box(40, -24, 78, 30, 6), STEEL, Pen.line("M62,-24 V8 M80,-24 V8 M98,-24 V8", 6.0)) + s("M-70,-20 L-116,-10 V34 H-98 L-92,12 L-70,8 Z", WOOD))
+	out["rifle"] = icon(s("M-40,-14 L-116,2 C-124,26 -118,44 -102,46 L-66,24 L-30,18 Z", GREEN) + s(box(-46, -20, 92, 38, 8), GREEN) + s(box(40, -12, 84, 20, 5), STEEL)
+		+ s(box(-34, -58, 84, 28, 10), DARK, Pen.dot(46, -44, 9, 11, "#77b8e8")) + Pen.line("M-14,-28 V-20 M28,-28 V-20", 12.0) + s("M-6,18 H24 L18,52 H-2 Z", DARK))
+	out["lance"] = icon(Pen.tube("M40,-92 C74,-50 74,50 40,92", "#c98a4e", 13.0, 14.0) + Pen.line("M36,-90 L-54,0 L36,90", 6.0) + s(box(-112, -18, 168, 36, 8), WOOD, Pen.line("M-90,2 H40", 5.0, "#9b6233"))
+		+ s("M-60,-10 H70 V-28 L122,0 L70,28 V10 H-60 Z", STEEL))
+	out["scatter"] = icon(s("M-60,10 L-80,70 C-68,84 -48,82 -40,70 L-22,14 Z", WOOD) + s("M-86,-36 H30 L64,-52 V44 L30,28 H-86 C-98,10 -98,-20 -86,-36 Z", ORANGE, Pen.line("M-50,-40 V32", 7.0))
+		+ s(box(58, -58, 24, 108, 8), DARK) + Pen.line("M96,-30 L118,-30 M96,-4 L122,-4 M96,22 L118,22", 13.0) + Pen.line("M96,-30 L118,-30 M96,-4 L122,-4 M96,22 L118,22", 4.0, "#dfe3ee"))
+	out["blade"] = icon(s("M-40,-22 H70 L120,0 L70,22 H-40 Z", STEEL, Pen.line("M-30,0 H72", 6.0, "#a9afc4"), W, Vector2(0, -12)) + s(box(-58, -52, 26, 104, 10), GOLD) + s(box(-108, -14, 54, 28, 8), RED, Pen.line("M-92,-14 V14 M-76,-14 V14", 6.0)) + s(round_at(-110, 0, 15), GOLD))
+	out["hammer"] = icon(s(box(-116, -13, 150, 26, 8), WOOD, Pen.line("M-100,2 H20", 5.0, "#9b6233")) + s(box(20, -74, 84, 148, 14), STEEL, Pen.line("M20,-44 H110 M20,44 H110", 8.0)))
+	out["seeker"] = icon(s("M-70,-10 C-72,-54 -34,-76 6,-74 C50,-74 78,-46 76,-4 C78,42 44,72 2,72 C-42,72 -70,44 -70,-10 Z", GOLD, Pen.line("M-80,-34 C-30,-24 40,-24 84,-38 M-80,4 C-30,16 40,16 84,2 M-70,40 C-30,52 40,52 76,38", 8.0, "#b87a1e"))
+		+ Pen.dot(48, 2, 18, 20, INK) + s("M88,-46 C76,-62 98,-74 104,-54 C116,-70 128,-54 112,-42 Z", ["#ffffff", "#dfe3ee"], "", 8.0) + s("M80,-44 C84,-26 116,-22 122,-40 C116,-54 88,-56 80,-44 Z", GOLD, Pen.line("M96,-54 V-24 M108,-54 V-24", 6.0), 9.0))
+	out["orb"] = icon(s(Pen.star(0, 0, 112, 66, 9, 0.2), STEEL, "", W, Vector2(-5, -8)) + s(round_at(0, 0, 62), DARK, glint(-24, -26, 16, 9)))
+	out["tesla"] = icon(s("M-86,-44 C-90,-60 -78,-62 -66,-62 H58 C76,-62 84,-54 82,-42 V42 C84,54 76,62 58,62 H-66 C-78,62 -90,60 -86,44 Z", ["#cdeefa", "#96cbe4"], glint(-56, -40, 18, 7, 0.0)) + s("M-30,-14 L22,-46 L10,-10 L52,-14 L-6,46 L6,8 Z", GOLD, "", 11.0, Vector2(-4, -5)) + s(box(78, -46, 34, 92, 10), WOOD))
+	out["launcher"] = icon(s("M-30,24 L-40,74 C-28,84 -12,82 -4,72 L10,24 Z", WOOD) + s(box(-116, -36, 180, 72, 14), BLUE, Pen.line("M-84,-40 V40", 8.0) + Pen.flat("M-60,-36 h22 l-20,72 h-22 z M-6,-36 h22 l-20,72 h-22 z", "#fff3d6"))
+		+ s("M60,-26 L118,0 L60,26 Z", RED) + s(box(48, -44, 20, 88, 6), CREAM))
+	out["flamer"] = icon(s("M-112,-34 C-112,-48 -104,-52 -90,-52 H4 C20,-52 26,-42 26,-28 V28 C26,42 20,52 4,52 H-90 C-104,52 -112,48 -112,34 Z", RED, Pen.flat("M-80,-30 h72 v60 h-72 z", "#fff3d6") + Pen.flat("M-58,16 C-68,-6 -50,-10 -46,-26 C-30,-14 -20,0 -30,16 Z", "#f59b43"))
+		+ s("M26,-26 L64,-16 V16 L26,26 Z", CREAM) + s("M64,-14 H98 L118,0 L98,14 H64 Z", GREEN))
+	out["disc"] = icon(s("M-92,-66 C-100,-98 -64,-112 -44,-92 L92,-22 C112,-10 112,10 92,22 L-44,92 C-64,112 -100,98 -92,66 L-8,0 Z", ORANGE, Pen.line("M-84,-44 L-46,-108 M-84,44 L-46,108 M52,-60 V60", 10.0, "#fff3d6")))
+	return out
 
 # --- items -------------------------------------------------------------------
 
 static func items() -> Dictionary:
-	var shield := "M0,-104 C28,-84 60,-78 90,-78 C94,-8 72,62 0,106 C-72,62 -94,-8 -90,-78 C-60,-78 -28,-84 0,-104 Z"
-	var heart := "M0,96 C-60,54 -106,16 -106,-32 C-106,-70 -78,-92 -48,-92 C-26,-92 -8,-80 0,-62 C8,-80 26,-92 48,-92 C78,-92 106,-70 106,-32 C106,16 60,54 0,96 Z"
-	return {
-		"scrap_plate": icon(p(shield, "steel") + p("M0,-82 C22,-68 46,-62 70,-60 C70,-6 52,48 0,82 Z", "dark", 6) + c(-52, -44, 7, "gold", 5) + c(-46, 22, 7, "gold", 5) + l("M-64,-14 L-30,2 L-42,20", INK, 7) + lit("M-74,-62 C-54,-64 -34,-68 -16,-76 V-62 C-34,-56 -52,-52 -72,-50 Z")),
-		"focus_lens": icon(tube("M34,34 L92,92", "#a0643c", 24) + c(-16, -16, 76, "gold", 10) + c(-16, -16, 56, "red", 8) + lit("M-58,-26 a46,46 0 0 1 36,-32 l4,16 a34,34 0 0 0 -24,20 Z", 0.85) + l("M-16,-42 V10 M-42,-16 H10", "#ffffff", 8)),
-		"coil_spring": icon(r(-70, 74, 140, 28, "dark", 9) + tube("M-48,62 L48,42 L-48,20 L48,0 L-48,-22 L48,-42 L-48,-62", "#6df2b8", 15) + r(-70, -102, 140, 28, "red", 9) + lit("M-58,-95 H52 V-88 H-58 Z")),
-		"hair_trigger": icon(tube("M-60,-60 C-110,20 -40,104 40,84 C96,68 100,0 74,-40", "#dfe7f7", 14) + p("M-34,-104 H40 V-66 C22,-20 26,14 44,42 L18,56 C-16,20 -26,-24 -20,-66 H-34 Z", "gold") + lit("M-22,-94 H8 V-84 H-22 Z")),
-		"ration_pack": icon(r(-96, -52, 192, 136, "red", 18) + r(-96, -52, 192, 46, "orange", 16) + tube("M-38,-60 V-84 H38 V-60", "#7a4326", 12) + c(0, 26, 42, "white", 8) + p("M-10,-4 H10 V16 H30 V36 H10 V56 H-10 V36 H-30 V16 H-10 Z", "red", 5) + lit("M-82,-40 H70 V-30 H-82 Z", 0.6)),
-		"magnet_core": icon("<g transform='rotate(-20)'>" + p("M-92,86 V-6 C-92,-126 92,-126 92,-6 V86 H38 V-6 C38,-52 -38,-52 -38,-6 V86 Z", "red") + p("M-92,86 V46 H-38 V86 Z M92,86 V46 H38 V86 Z", "white") + lit("M-76,30 V-8 C-74,-50 -50,-72 -20,-80 L-16,-68 C-42,-58 -60,-40 -62,-6 V30 Z", 0.6) + "</g>" + p("M88,-94 L64,-58 H84 L70,-24 L112,-72 H92 L108,-94 Z", "gold", 6)),
-		"honed_edge": icon("<g transform='rotate(-45)'>" + tube("M-104,0 H-58", "#7a4326", 18) + r(-60, -36, 20, 72, "gold", 7) + p("M-40,-24 H70 L116,0 L70,24 H-40 Z", "white") + "<path d='M-34,2 H104 L68,18 H-34 Z' fill='#8d99b5' opacity='0.7'/>" + "</g>" + p(star(66, -78, 34, 9, 4), "gold", 6)),
-		"long_barrel": icon("<g transform='rotate(-35)'>" + r(-112, -24, 188, 48, "dark", 10) + r(66, -36, 44, 72, "cyan", 10) + l("M-84,0 H-50 M-28,0 H6 M28,0 H50", INK, 13) + lit("M-102,-15 H60 V-7 H-102 Z", 0.6) + "</g>"),
-		"ghost_step": icon(p("M-74,104 V-20 C-74,-124 78,-124 78,-20 V104 L52,80 L28,104 L2,80 L-24,104 L-50,80 Z", "violet") + c(-24, -22, 15, INK, 0) + c(32, -22, 15, INK, 0) + c(-20, -28, 5, "#ffffff", 0) + c(36, -28, 5, "#ffffff", 0) + "<ellipse cx='4' cy='18' rx='10' ry='14' fill='%s'/>" % INK + lit("M-58,-24 C-56,-62 -36,-82 -8,-86 C-32,-68 -42,-50 -42,-20 Z", 0.8)),
-		"leech_rune": icon(p("M0,-110 C36,-54 78,-14 78,34 C78,80 42,108 0,108 C-42,108 -78,80 -78,34 C-78,-14 -36,-54 0,-110 Z", "red") + lit("M-54,34 C-54,6 -40,-18 -20,-42 C-28,-10 -34,10 -32,40 Z", 0.75) + p("M-26,30 L0,-10 L26,30 L10,30 V70 H-10 V30 Z", "pink", 6)),
-		"salvage_rig": icon(p("M-104,-20 L0,-60 L104,-20 V70 L0,108 L-104,70 Z", "wood") + p("M-104,-20 L0,18 L104,-20 L0,-60 Z", "dark", 7) + l("M0,18 V106", INK, 8) + p("M-46,-34 L-20,-86 L8,-34 Z", "mint", 7) + p("M0,-24 L30,-104 L62,-26 L30,-10 Z", "mint", 7) + lit("M14,-34 L30,-82 L34,-30 Z") + p("M-70,20 L-34,34 V60 L-70,46 Z", "gold", 6)),
-		"repair_field": icon(p(heart, "pink") + lit("M-86,-34 C-86,-58 -68,-74 -46,-74 C-62,-60 -70,-46 -68,-22 Z", 0.85) + p("M-16,-44 H16 V-14 H46 V18 H16 V48 H-16 V18 H-46 V-14 H-16 Z", "white", 7)),
-		"vital_spring": icon(p(heart, "mint") + lit("M-86,-34 C-86,-58 -68,-74 -46,-74 C-62,-60 -70,-46 -68,-22 Z", 0.85) + l("M-78,4 H-34 L-18,-36 L6,42 L24,4 H78", INK, 18) + l("M-78,4 H-34 L-18,-36 L6,42 L24,4 H78", "#ffffff", 7)),
-		"impact_core": icon(p(star(0, 0, 116, 60, 8), "orange") + c(0, 0, 48, "gold", 9) + p("M-24,-20 H10 L30,0 L10,20 H-24 Z", "red", 7)),
-		"cryo_round": icon(tube("M0,-98 V98 M-85,-49 L85,49 M-85,49 L85,-49", "#c4fbff", 13) + tube("M-24,-86 L0,-62 L24,-86 M-24,86 L0,62 L24,86", "#c4fbff", 9) + c(0, 0, 32, "cyan", 9) + lit("M-18,-8 a20,20 0 0 1 14,-12 l2,9 a12,12 0 0 0 -8,7 Z", 0.95)),
-		"lucky_coin": icon(c(0, 0, 102, "gold", 11) + c(0, 0, 76, "#f7b92e", 6) + p(star(0, 4, 58, 26, 5), "#fff6c4", 7) + lit("M-84,-26 a88,88 0 0 1 50,-56 l6,14 a74,74 0 0 0 -42,46 Z", 0.8)),
-		"war_drum": icon("<g>" + tube("M-96,-100 L-30,-44 M96,-100 L30,-44", "#d99a5e", 13) + c(-98, -102, 14, "red", 8) + c(98, -102, 14, "red", 8) + "</g>" + p("M-92,-32 V54 C-92,112 92,112 92,54 V-32 Z", "red") + l("M-92,10 L-56,82 L-20,18 L20,92 L56,14 L92,78", "#fff0a0", 8) + "<ellipse cx='0' cy='-32' rx='92' ry='34' fill='url(#bone)' stroke='%s' stroke-width='9'/>" % INK),
-		"bulwark": icon(p(shield, "cyan") + p("M-14,-62 H14 V-24 H50 V4 H14 V66 H-14 V4 H-50 V-24 H-14 Z", "gold", 7) + lit("M-74,-62 C-54,-64 -34,-68 -16,-76 V-62 C-34,-56 -52,-52 -72,-50 Z", 0.85)),
-		"overclock": icon(c(0, 10, 92, "dark", 10) + l("M-62,38 A68,68 0 0 1 -34,-48", "#6df2b8", 14) + l("M-14,-56 A68,68 0 0 1 34,-48", "#ffd34d", 14) + l("M48,-38 A68,68 0 0 1 62,38", "#ff4d5e", 14) + p("M-10,18 L56,-34 L12,30 Z", "red", 6) + c(0, 20, 14, "white", 6) + r(-24, -116, 48, 24, "steel", 7)),
-		"arsenal_link": icon("<g transform='rotate(-35)'>" + tube("M-10,-34 H-60 C-104,-34 -104,34 -60,34 H-10", "#c4fbff", 20) + tube("M10,-34 H60 C104,-34 104,34 60,34 H10", "#ffd34d", 20) + tube("M-34,0 H34", "#dfe7f7", 14) + "</g>"),
-		"lone_wolf": icon(p("M-96,-104 L-46,-64 C-20,-76 20,-76 46,-64 L96,-104 C104,-50 96,10 62,48 L0,106 L-62,48 C-96,10 -104,-50 -96,-104 Z", "steel") + p("M-40,34 L0,8 L40,34 L0,96 Z", "white", 7) + p("M-62,-12 L-20,4 L-30,16 L-58,8 Z M62,-12 L20,4 L30,16 L58,8 Z", "gold", 5) + p("M-15,48 H15 L0,66 Z", INK, 3) + lit("M-80,-78 L-52,-54 L-70,-34 Z", 0.7)),
-		"hoarder": icon(p("M-40,-60 C-116,-10 -124,104 -60,106 H60 C124,104 116,-10 40,-60 Z", "wood") + p("M-54,-104 C-30,-92 30,-92 54,-104 L38,-60 H-38 Z", "wood") + r(-48, -70, 96, 20, "gold", 9) + c(0, 34, 36, "gold", 8) + l("M0,14 V54 M-12,24 H8 M-8,44 H12", INK, 7) + lit("M-78,30 C-76,4 -62,-20 -44,-34 C-54,-6 -58,14 -56,44 Z", 0.4)),
-		"duelist": icon("<g transform='rotate(45)'>" + tube("M60,0 H104", "#7a4326", 15) + r(46, -30, 17, 60, "gold", 6, 7) + p("M46,-15 H-84 L-116,0 L-84,15 H46 Z", "white", 8) + "</g><g transform='rotate(135)'>" + tube("M60,0 H104", "#7a4326", 15) + r(46, -30, 17, 60, "gold", 6, 7) + p("M46,-15 H-84 L-116,0 L-84,15 H46 Z", "pink", 8) + "</g>"),
-		"quartermaster": icon(r(-98, -40, 196, 130, "wood", 12) + p("M-98,-28 C-98,-110 98,-110 98,-28 Z", "wood") + r(-98, -34, 196, 22, "gold", 5) + r(-24, -46, 48, 56, "gold", 9) + c(0, -22, 8, INK, 0) + l("M0,-20 V-4", INK, 7) + l("M-64,-10 V86 M64,-10 V86", INK, 6) + lit("M-78,-46 C-66,-70 -34,-80 -4,-80 V-70 C-32,-70 -54,-62 -64,-46 Z", 0.5)),
-		"field_medic": icon(p("M-58,-104 H58 V-60 L88,-28 V102 H-88 V-28 L-58,-60 Z", "white") + r(-88, -10, 176, 78, "mint", 4, 7) + p("M-13,-2 H13 V16 H31 V42 H13 V60 H-13 V42 H-31 V16 H-13 Z", "red", 6) + r(-64, -118, 128, 26, "red", 7)),
-		"ember_heart": icon(p("M0,-116 C24,-70 92,-40 88,32 C84,84 44,108 0,108 C-44,108 -84,84 -88,32 C-90,-4 -66,-24 -52,-58 C-40,-46 -34,-38 -32,-20 C-10,-44 -4,-80 0,-116 Z", "orange") + p("M4,-20 C22,8 48,22 46,54 C44,84 24,96 0,96 C-24,96 -44,82 -44,54 C-44,34 -30,24 -24,8 C-14,14 -10,20 -8,30 C2,16 6,0 4,-20 Z", "gold", 6)),
-		"glass_heart": icon(p(heart, "white") + l("M12,-66 L-14,-26 L22,2 L-10,38 L6,80", "#e8397f", 9) + lit("M-86,-34 C-86,-58 -68,-74 -46,-74 C-62,-60 -70,-46 -68,-22 Z", 0.95) + l("M22,2 L56,-10 M-14,-26 L-50,-18", "#e8397f", 6)),
-		"rift_battery": icon(r(-32, -116, 64, 26, "steel", 7) + r(-66, -94, 132, 196, "dark", 18) + r(-46, -4, 92, 88, "violet", 9, 7) + p("M14,-74 L-34,14 H-4 L-18,78 L38,-14 H6 L24,-74 Z", "gold", 7) + lit("M-54,-78 H-40 V84 H-54 Z", 0.35)),
-		"spike_shell": icon(p(star(0, 6, 116, 74, 10), "bone") + c(0, 6, 66, "lime", 9) + l("M-34,-12 L0,8 L34,-12 M0,8 V48", INK, 8) + lit("M-46,-6 a48,48 0 0 1 30,-32 l4,12 a36,36 0 0 0 -22,24 Z", 0.7)),
-		"twin_chamber": icon(c(0, 0, 100, "steel", 11) + c(0, -56, 23, INK, 0) + c(48, -28, 23, INK, 0) + c(48, 28, 23, "gold", 6) + c(0, 56, 23, INK, 0) + c(-48, 28, 23, "gold", 6) + c(-48, -28, 23, INK, 0) + c(0, 0, 17, "red", 7)),
-		"jet_boots": icon(p("M-40,-104 H34 V-4 C70,4 100,20 100,56 H-52 C-60,10 -54,-40 -40,-104 Z", "red") + r(-58, 50, 164, 24, "steel", 8) + r(-50, -110, 94, 26, "white", 9) + p("M-52,20 L-116,-4 L-96,24 L-122,42 L-54,50 Z", "white", 7) + p("M-36,76 L-22,118 L-6,76 Z M36,76 L52,118 L68,76 Z", "gold", 6) + lit("M-28,-76 H-10 V0 H-34 Z", 0.5)),
-	}
-
-# --- hud glyphs --------------------------------------------------------------
-
-static func glyphs() -> Dictionary:
-	return {
-		"g_shard": icon(p("M0,-104 L62,-24 L34,96 H-34 L-62,-24 Z", "mint", 12) + lit("M-8,-84 L-46,-20 L-24,76 L-6,-16 Z", 0.75) + l("M-58,-22 L0,-10 L58,-22 M0,-10 V88", INK, 6, 0.5)),
-		"g_heart": icon(p("M0,96 C-60,54 -106,16 -106,-32 C-106,-70 -78,-92 -48,-92 C-26,-92 -8,-80 0,-62 C8,-80 26,-92 48,-92 C78,-92 106,-70 106,-32 C106,16 60,54 0,96 Z", "red", 13) + lit("M-86,-34 C-86,-58 -68,-74 -46,-74 C-62,-60 -70,-46 -68,-22 Z", 0.9)),
-		"g_coin": icon(c(0, 0, 100, "gold", 13) + c(0, 0, 70, "#f7b92e", 7) + p("M0,-46 L34,0 L0,46 L-34,0 Z", "#fff6c4", 8)),
-		"g_skull": icon(p("M-88,-14 C-88,-124 88,-124 88,-14 C88,20 70,36 50,46 V92 H-50 V46 C-70,36 -88,20 -88,-14 Z", "white", 12) + c(-36, -8, 22, INK, 0) + c(36, -8, 22, INK, 0) + p("M0,16 L-12,38 H12 Z", INK, 3) + l("M-18,64 V90 M18,64 V90", INK, 9)),
-		"g_dash": icon(p("M-20,-84 L64,0 L-20,84 L-20,34 H-46 V-34 H-20 Z", "cyan", 12) + tube("M-78,-34 H-104 M-78,0 H-112 M-78,34 H-104", "#c4fbff", 9)),
-		"g_nova": icon(p(star(0, 0, 112, 50, 8), "violet", 12) + c(0, 0, 38, "white", 10)),
-		"g_lock": icon(tube("M-42,-8 V-42 C-42,-98 42,-98 42,-42 V-8", "#dfe7f7", 17) + r(-72, -14, 144, 108, "gold", 18, 12) + c(0, 30, 15, INK, 0) + l("M0,34 V60", INK, 13)),
-	}
-
-# --- particles ---------------------------------------------------------------
-# A 4x2 atlas. The order is ParticleField's enum; keep the two together.
-
-static func atlas_cells() -> Array[String]:
-	var soft := "<defs><radialGradient id='s' cx='0' cy='0' r='124' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='#fff' stop-opacity='1'/><stop offset='0.25' stop-color='#fff' stop-opacity='0.55'/><stop offset='0.6' stop-color='#fff' stop-opacity='0.14'/><stop offset='1' stop-color='#fff' stop-opacity='0'/></radialGradient><linearGradient id='k' x1='-120' y1='0' x2='120' y2='0' gradientUnits='userSpaceOnUse'><stop offset='0' stop-color='#fff' stop-opacity='0'/><stop offset='0.8' stop-color='#fff' stop-opacity='1'/><stop offset='1' stop-color='#fff' stop-opacity='1'/></linearGradient></defs>"
-	var smoke := ""
-	for puff in [[-30, 10, 62], [34, 18, 56], [4, -32, 60], [0, 14, 70]]:
-		smoke += "<circle cx='%d' cy='%d' r='%d' fill='#ffffff'/>" % puff
-	return [
-		soft + "<circle cx='0' cy='0' r='124' fill='url(#s)'/>",
-		"<circle cx='0' cy='0' r='100' fill='#ffffff'/>",
-		"<circle cx='0' cy='0' r='92' fill='#ffffff' stroke='%s' stroke-width='26'/>" % INK + "<circle cx='-30' cy='-32' r='18' fill='#ffffff'/>",
-		soft + "<path d='M-120,0 L70,-26 C112,-24 112,24 70,26 Z' fill='url(#k)'/>",
-		"<g opacity='0.9'>" + smoke + "</g>",
-		"<path d='M-84,56 L-20,-92 L88,40 Z' fill='#ffffff' stroke='%s' stroke-width='22' stroke-linejoin='round'/>" % INK,
-		"<circle cx='0' cy='0' r='104' fill='none' stroke='#ffffff' stroke-width='18'/>",
-		"<path d='%s' fill='#ffffff'/>" % star(0, 0, 122, 20, 4),
-	]
-
-# Four splats. Seeded, so the art is the same every time it is generated.
-static func splat(index: int) -> String:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4400 + index
-	var out := ""
-	var d := ""
-	var count := 26
-	var pts: Array[Vector2] = []
-	for i in range(count):
-		var a := TAU * float(i) / float(count)
-		var rad := rng.randf_range(44, 62) if i % 2 == 0 else rng.randf_range(58, 102)
-		pts.append(Vector2.from_angle(a) * rad)
-	for i in range(count):
-		var here := pts[i]
-		var mid := (here + pts[(i + 1) % count]) * 0.5
-		d += ("M%.1f,%.1f " % [((pts[count - 1] + here) * 0.5).x, ((pts[count - 1] + here) * 0.5).y] if i == 0 else "") + "Q%.1f,%.1f %.1f,%.1f " % [here.x, here.y, mid.x, mid.y]
-	out += "<path d='%sZ' fill='#ffffff'/>" % d
-	for i in range(9):
-		var at := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(84, 112)
-		out += "<circle cx='%.1f' cy='%.1f' r='%.1f' fill='#ffffff'/>" % [at.x, at.y, rng.randf_range(4, 12)]
+	var out := {}
+	out["scrap_plate"] = icon(s("M-92,30 C-88,-44 -40,-66 0,-66 C40,-66 88,-44 92,30 Z", STEEL, glint(-46, -16, 20, 9)) + s(box(-108, 22, 216, 32, 14), STEEL) + s(box(-24, -98, 48, 34, 12), DARK))
+	out["focus_lens"] = icon(s(box(-60, -16, 120, 32, 6), STEEL) + s(box(-108, -56, 46, 112, 14), DARK, glint(-92, -36, 7, 13, 0.0)) + s(box(62, -56, 46, 112, 14), DARK), -28.0)
+	out["coil_spring"] = icon(s("M-92,-34 C-70,-26 -50,-34 -40,-56 L6,-54 C16,-22 50,-6 86,2 C108,10 112,30 106,48 H-96 C-104,20 -100,-10 -92,-34 Z", RED, Pen.line("M-100,16 C-50,4 0,30 60,14", 9.0, "#ffffff")) + s("M-102,44 H112 C114,62 106,72 92,72 H-84 C-98,72 -104,60 -102,44 Z", ["#ffffff", "#cfd3e6"]) + Pen.line("M-10,-40 L-26,-26 M12,-26 L-4,-12", 8.0))
+	out["hair_trigger"] = icon(Pen.line("M-36,-74 q-12,-14 0,-28 M4,-74 q-12,-14 0,-28 M42,-74 q-12,-14 0,-28", 9.0) + Pen.tube("M60,-26 C108,-34 108,36 56,30", "#fff3d6", 12.0, 13.0)
+		+ s("M-82,-50 H70 C74,10 58,66 28,78 H-40 C-72,66 -86,10 -82,-50 Z", CREAM, Pen.flat("M-90,-60 H80 V-28 H-90 Z", "#7a4e30") + Pen.flat("M-20,14 c-14,-18 -36,2 -20,20 l20,18 l20,-18 c16,-18 -6,-38 -20,-20 z", "#e8604f")))
+	out["ration_pack"] = icon(s("M0,-46 C-30,-72 -92,-58 -92,4 C-92,58 -52,98 -24,92 C-10,88 10,88 24,92 C54,98 94,58 92,2 C90,-60 32,-72 0,-46 Z", RED, glint(-54, -18, 11, 20, 20.0)) + Pen.line("M0,-44 C-2,-64 4,-80 14,-94", 14.0) + s("M10,-66 C20,-100 58,-104 78,-94 C70,-66 40,-52 10,-66 Z", GREEN, "", 11.0))
+	out["magnet_core"] = icon(s("M-84,-84 H-34 V8 C-34,54 34,54 34,8 V-84 H84 V8 C84,118 -84,118 -84,8 Z", RED, Pen.p("M-100,-100 H100 V-42 H-100 Z", "#dfe3ee", 11.0)), 24.0, 0.95)
+	out["honed_edge"] = icon(s(round_at(-8, 10, 92), RED, Pen.dot(-8, 10, 62, 62, "#fff3d6") + Pen.dot(-8, 10, 33, 33, "#e8604f")) + Pen.line("M-4,6 L58,-56", 13.0) + s("M46,-50 L54,-92 L82,-112 L84,-84 L112,-80 L92,-54 Z", GOLD, "", 11.0))
+	out["long_barrel"] = icon(s("M-110,-22 H-44 V22 H-110 Z", BROWN) + s("M-48,-32 H26 V32 H-48 Z", GOLD) + s("M20,-44 H96 C106,-20 106,20 96,44 H20 Z", BROWN) + Pen.dot(98, 0, 11, 34, "#77b8e8", 11.0), -30.0)
+	out["ghost_step"] = icon(s("M-84,92 C-70,20 -40,-60 74,-104 C98,-40 70,24 -8,44 C-36,52 -56,66 -66,96 Z", ["#ffffff", "#c9d3ea"], Pen.line("M-70,90 C-48,28 -4,-26 56,-78", 7.0, "#8d93ad") + Pen.line("M-20,8 L-34,-12 M4,-18 L-8,-40 M-10,14 L26,16 M22,-20 L58,-18", 6.0, "#8d93ad")))
+	out["leech_rune"] = icon(s("M-94,-40 C-60,-68 60,-68 94,-40 C98,-6 84,12 62,14 H-62 C-84,12 -98,-6 -94,-40 Z", RED) + s("M-60,-14 H-24 C-24,30 -34,60 -44,78 C-54,58 -62,30 -60,-14 Z", ["#ffffff", "#d5d8e8"], "", 12.0) + s("M60,-14 H24 C24,30 34,60 44,78 C54,58 62,30 60,-14 Z", ["#ffffff", "#d5d8e8"], "", 12.0) + s(box(-20, -14, 40, 34, 6), ["#ffffff", "#d5d8e8"], Pen.line("M0,-16 V20", 7.0), 12.0))
+	out["salvage_rig"] = icon(s(box(-62, 48, 30, 40, 6), PINK) + s(box(26, 48, 30, 40, 6), PINK) + Pen.line("M-88,0 q-22,-2 -20,-22", 10.0) + s("M-90,14 C-90,-36 -44,-60 4,-58 C24,-58 40,-54 52,-46 L82,-62 L78,-28 C88,-18 92,-8 94,2 H110 V38 H88 C70,64 38,70 2,70 C-52,70 -90,54 -90,14 Z", PINK, Pen.line("M-26,-42 C-6,-48 12,-46 24,-42", 10.0) + Pen.dot(58, -2, 7, 9, INK)) + s(round_at(0, -86, 24), GOLD, "", 11.0))
+	out["repair_field"] = icon(s(box(-108, -38, 216, 76, 34), ["#f3c9a2", "#d39f72"], Pen.flat("M-38,-60 H38 V60 H-38 Z", "#fff3d6") + Pen.line("M-40,-46 V46 M40,-46 V46", 7.0)) + Pen.dot(-14, -12, 5, 5, INK) + Pen.dot(14, -12, 5, 5, INK) + Pen.dot(-14, 12, 5, 5, INK) + Pen.dot(14, 12, 5, 5, INK), -35.0)
+	out["vital_spring"] = icon(s("M-74,-50 C-96,-26 -96,62 -70,84 C-40,94 40,94 70,84 C96,62 96,-26 74,-50 Z", GOLD, glint(-60, 10, 8, 24, 0.0) + Pen.flat("M-100,-60 H100 V-20 C80,-20 80,8 62,8 C46,8 50,-18 30,-18 C8,-18 14,26 -8,26 C-28,26 -22,-16 -44,-16 C-62,-16 -60,0 -78,-8 L-100,-20 Z", "#f7a92c")) + s(box(-80, -82, 160, 34, 10), WOOD))
+	out["impact_core"] = icon(s(box(-108, -30, 48, 64, 8), CREAM) + s("M-66,-38 C-50,-84 20,-88 62,-74 C104,-58 110,-6 92,28 C76,58 34,62 -10,58 C-42,56 -62,50 -66,38 Z", RED, glint(14, -56, 24, 9, 8.0)) + s("M-44,-20 C-24,-48 14,-34 34,-20 C46,-6 34,14 12,12 C-12,8 -28,12 -42,16 Z", RED, "", 12.0))
+	out["cryo_round"] = icon(s("M-86,-40 L-4,-86 L86,-46 V46 L4,92 L-86,50 Z", ["#c9ecfb", "#93cbe8"], Pen.flat("M-86,-40 L-4,-86 L86,-46 L4,-2 Z", "#eefaff") + Pen.line("M-86,-40 L4,-2 L86,-46 M4,-2 V92", 9.0) + Pen.line("M-60,2 V34 M-42,30 V44", 8.0, "#ffffff")))
+	var leaf := "M0,-4 C-30,-22 -44,-62 -22,-80 C-10,-88 0,-78 0,-70 C0,-78 10,-88 22,-80 C44,-62 30,-22 0,-4 Z"
+	out["lucky_coin"] = icon(Pen.line("M4,8 C10,50 24,76 48,98", 26.0) + Pen.line("M4,8 C10,50 24,76 48,98", 6.0, "#6b9b3c") + Pen.group(s(leaf, GREEN), Vector2(0, 4), 0) + Pen.group(s(leaf, GREEN), Vector2(4, 0), 90) + Pen.group(s(leaf, GREEN), Vector2(0, 0), 180) + Pen.group(s(leaf, GREEN), Vector2(-4, 0), 270), 12.0, 1.05)
+	out["war_drum"] = icon(Pen.tube("M-96,-104 L-30,-52", "#c98a4e", 10.0, 11.0) + Pen.tube("M96,-104 L30,-52", "#c98a4e", 10.0, 11.0) + s("M-86,-30 L-74,74 C-40,98 40,98 74,74 L86,-30 Z", RED, Pen.line("M-84,-10 L-50,84 L-16,0 L18,88 L50,0 L78,70", 9.0, "#f9cb4d")) + Pen.dot(0, -32, 88, 28, "#fff3d6", W))
+	out["bulwark"] = icon(s("M60,40 C96,30 116,40 112,62 C106,78 78,78 60,70 Z", GREEN) + s(box(-74, 48, 42, 38, 12), GREEN) + s(box(16, 48, 42, 38, 12), GREEN) + s("M-98,58 C-104,-16 -56,-70 -4,-70 C50,-70 90,-20 86,58 C40,72 -50,72 -98,58 Z", BROWN, Pen.line("M-40,-62 L-24,-16 L-58,24 M22,-64 L16,-16 L48,22 M-24,-16 H16 M-58,24 L-46,66 M48,22 L42,66 M-96,20 H-58 M48,22 H92", 8.0)) + Pen.dot(94, 52, 5, 6, INK))
+	out["overclock"] = icon(s("M-52,-80 L-42,-98 H42 L52,-80 V78 L42,96 H-42 L-52,78 Z", BLUE, Pen.flat("M-70,-84 H70 V-66 H-70 Z M-70,66 H70 V82 H-70 Z", "#dfe3ee") + Pen.line("M-54,-64 H54 M-54,64 H54", 7.0)) + s("M14,-50 L-30,8 H-4 L-14,50 L32,-10 H6 Z", GOLD, "", 11.0, Vector2(-3, -4)), 10.0, 1.05)
+	out["spike_shell"] = icon(s("M-26,60 V26 C-84,30 -92,-10 -86,-46 C-80,-62 -58,-60 -54,-46 C-54,-20 -48,-8 -26,-8 V-66 C-26,-104 30,-104 30,-66 V10 C52,10 58,-4 58,-24 C62,-40 84,-40 88,-24 C90,18 78,46 30,44 V60 Z", GREEN, Pen.line("M-8,-70 V-54 M10,-40 V-24 M-8,-6 V10 M12,26 V38 M-70,-34 V-20 M72,-14 V0", 7.0, "#fff3d6")) + s("M-60,54 H64 L52,102 H-48 Z", ORANGE))
+	out["jet_boots"] = icon(s("M-56,70 L-70,112 L-34,96 L-16,118 L4,94 L30,108 L26,70 Z", GOLD, Pen.flat("M-40,70 L-32,90 L-14,86 L-4,70 Z", "#f0604d"), 12.0) + s("M-62,-92 H8 V-22 C40,-14 80,-10 92,16 C98,36 94,52 88,62 H-62 Z", BLUE, Pen.flat("M-80,34 H110 V80 H-80 Z", "#4b4857")) + s(box(-76, -100, 96, 34, 10), CREAM) + Pen.line("M-10,-50 H14 M-10,-28 H18", 8.0))
+	out["ember_heart"] = icon(s("M-50,-60 C-4,-72 34,-44 48,-8 C64,34 88,62 112,76 C60,100 -4,86 -40,40 C-66,4 -72,-34 -50,-60 Z", RED, glint(-34, -18, 9, 24, -20.0)) + s("M-74,-48 C-68,-70 -44,-80 -20,-70 C-22,-50 -44,-38 -54,-44 C-60,-36 -70,-40 -74,-48 Z", GREEN, "", 12.0) + Pen.line("M-52,-70 C-58,-88 -74,-98 -88,-98", 15.0))
+	out["rift_battery"] = icon(s(round_at(-50, -68, 28), GOLD) + s(round_at(50, -68, 28), GOLD) + Pen.line("M-52,72 L-68,98 M52,72 L68,98", 18.0) + s(round_at(0, 10, 84), RED, Pen.dot(0, 10, 60, 60, "#fff3d6", 8.0)) + Pen.line("M0,-30 V12 L26,28", 11.0))
+	out["glass_heart"] = icon(s("M0,-46 C-26,-92 -104,-78 -104,-14 C-104,38 -44,74 0,104 C44,74 104,38 104,-14 C104,-78 26,-92 0,-46 Z", ["#fbd3e0", "#ec9db7"], glint(-62, -26, 12, 20, 30.0) + Pen.line("M8,-40 L-16,-6 L16,16 L-6,50 L8,96", 9.0)))
+	out["twin_chamber"] = icon(Pen.line("M-44,24 C-34,-30 0,-70 44,-94 C46,-40 46,-10 44,30", 15.0) + Pen.line("M-44,24 C-34,-30 0,-70 44,-94 C46,-40 46,-10 44,30", 4.0, "#94c95a") + s("M44,-90 C64,-112 98,-106 112,-88 C96,-66 64,-66 44,-90 Z", GREEN, "", 12.0) + s(round_at(-48, 52, 42), RED, glint(-62, 36, 10, 7)) + s(round_at(52, 58, 42), RED, glint(38, 42, 10, 7)))
+	out["arsenal_link"] = icon(Pen.tube("M-36,-34 V-62 C-36,-78 36,-78 36,-62 V-34", "#6b6879", 9.0, 12.0) + s(box(-104, -36, 208, 116, 14), RED, Pen.flat("M-110,6 H110 V18 H-110 Z", INK)) + s(box(-20, -8, 40, 44, 8), GOLD, "", 12.0))
+	out["lone_wolf"] = icon(s("M-50,-100 H24 V0 C24,20 50,30 78,38 C108,50 100,92 66,92 C20,92 -30,80 -48,40 Z", GREEN, Pen.flat("M-70,-74 H50 V-54 H-70 Z M-70,-36 H50 V-16 H-70 Z", "#fff3d6") + Pen.flat("M72,20 L112,34 V110 H62 C80,86 84,56 72,20 Z", "#e8604f") + Pen.flat("M-60,24 C-30,30 -22,60 -34,96 H-80 Z", "#e8604f")) + s(box(-60, -108, 94, 30, 10), RED))
+	out["hoarder"] = icon(Pen.tube("M-30,-78 C-30,-108 30,-108 30,-78", "#7a4e30", 9.0, 11.0) + s("M-78,-30 C-78,-74 -44,-86 0,-86 C44,-86 78,-74 78,-30 V74 C78,90 68,96 52,96 H-52 C-68,96 -78,90 -78,74 Z", GREEN) + s(box(-96, 14, 34, 64, 12), GREEN) + s(box(62, 14, 34, 64, 12), GREEN) + s(box(-48, 14, 96, 62, 12), ORANGE, Pen.line("M-50,34 H50", 7.0)) + Pen.line("M-40,-34 H40", 11.0) + Pen.dot(0, -34, 9, 9, "#f9cb4d", 7.0))
+	out["duelist"] = icon(s("M-108,40 L-70,-6 H108 L82,40 Z", ["#c3c7d6", "#8f94aa"]) + s("M-108,40 H82 L108,-6 V34 L82,80 H-108 Z", ["#8f94aa", "#6d728a"]) + s("M-40,-14 L64,-104 L88,-82 L-4,-6 Z", STEEL, "", 13.0) + Pen.line("M-78,-40 L-94,-56 M-54,-56 L-60,-80 M-90,-14 L-114,-18", 9.0))
+	out["quartermaster"] = icon(Pen.tube("M-30,-52 V-74 C-30,-88 30,-88 30,-74 V-52", "#6b6879", 9.0, 11.0) + s(box(-100, -54, 200, 134, 22), BLUE, Pen.flat("M-110,-4 H110 V8 H-110 Z", INK)) + s(box(-18, -16, 36, 36, 8), GOLD, "", 11.0) + s("M-62,44 c-10,-14 -28,2 -14,16 l14,12 l14,-12 c14,-14 -4,-30 -14,-16 z", RED, "", 8.0, Vector2(-3, -3)))
+	out["field_medic"] = icon(Pen.tube("M-32,-54 V-76 C-32,-90 32,-90 32,-76 V-54", "#6b6879", 9.0, 11.0) + s(box(-102, -56, 204, 140, 20), ["#ffffff", "#cfd3e6"]) + s("M-18,-34 H18 V-4 H48 V32 H18 V62 H-18 V32 H-48 V-4 H-18 Z", RED, "", 11.0))
 	return out
 
-func raster(svg: String, pixels: int) -> Image:
-	var img := Image.new()
-	if img.load_svg_from_string(svg, float(pixels) / 256.0) != OK:
-		push_error("bad svg")
-		return Image.create(pixels, pixels, false, Image.FORMAT_RGBA8)
-	img.convert(Image.FORMAT_RGBA8)
-	return img
+# --- interface ---------------------------------------------------------------
 
-func save(folder: String, name: String, svg: String, pixels: int = SIZE) -> void:
-	var img := raster(svg, pixels)
-	img.fix_alpha_edges()
-	img.save_png(ProjectSettings.globalize_path("res://assets/%s/%s.png" % [folder, name]))
+static func glyphs() -> Dictionary:
+	var out := {}
+	out["g_heart"] = icon(s("M0,-46 C-26,-92 -104,-78 -104,-14 C-104,38 -44,74 0,104 C44,74 104,38 104,-14 C104,-78 26,-92 0,-46 Z", RED, glint(-62, -26, 13, 22, 30.0), 20.0))
+	out["g_coin"] = icon(s(round_at(0, 0, 94), GOLD, Pen.dot(-4, -4, 62, 62, "#e5ab35") + Pen.dot(2, 2, 56, 56, "#f9cb4d"), 20.0) + Pen.line("M0,-30 V30", 20.0, "#b87a1e"))
+	out["g_gem"] = icon(s("M-58,-74 H58 L106,-20 L0,98 L-106,-20 Z", ["#7fd0e6", "#4a9dbd"], Pen.flat("M-58,-74 H58 L34,-20 H-34 Z", "#c4eefa") + Pen.line("M-106,-20 H106 M-34,-20 L0,98 L34,-20 L58,-74 M-34,-20 L-58,-74", 9.0), 19.0))
+	out["g_skull"] = icon(s("M-92,-10 C-92,-66 -50,-96 0,-96 C50,-96 92,-66 92,-10 C92,22 76,38 58,44 V82 C40,96 -40,96 -58,82 V44 C-76,38 -92,22 -92,-10 Z", ["#fff8ea", "#d8cdb8"], "", 19.0) + Pen.dot(-38, -4, 21, 25, INK) + Pen.dot(38, -4, 21, 25, INK) + Pen.line("M-20,66 V92 M20,66 V92", 11.0) + Pen.flat("M0,20 L-12,42 H12 Z", INK))
+	out["g_lock"] = icon(Pen.tube("M-42,-10 V-48 C-42,-100 42,-100 42,-48 V-10", "#a9afc4", 14.0, 16.0) + s(box(-76, -20, 152, 112, 18), GOLD, "", 19.0) + Pen.dot(0, 24, 15, 15, INK) + Pen.line("M0,24 V58", 15.0))
+	out["g_unlock"] = icon(Pen.tube("M-42,-10 V-58 C-42,-110 42,-110 42,-66", "#a9afc4", 14.0, 16.0) + s(box(-76, -20, 152, 112, 18), GOLD, "", 19.0) + Pen.dot(0, 24, 15, 15, INK) + Pen.line("M0,24 V58", 15.0))
+	out["g_dash"] = icon(Pen.line("M-112,-40 H-62 M-120,4 H-70 M-104,48 H-60", 18.0) + s("M-46,-66 C2,-76 60,-54 92,-8 C112,28 100,62 70,64 H-26 C-52,64 -50,30 -42,0 C-36,-24 -58,-44 -46,-66 Z", ["#ffffff", "#cfd3e6"], "", 19.0) + Pen.dot(38, 10, 9, 14, INK) + Pen.dot(70, 12, 8, 13, INK))
+	out["g_nova"] = icon(Pen.line("M-104,72 L-84,30 M104,72 L84,30 M-116,20 L-88,4 M116,20 L88,4", 16.0) + s("M-84,68 C-90,30 -46,10 0,10 C46,10 90,30 84,68 C70,92 -70,92 -84,68 Z", ["#ffffff", "#cfd3e6"], "", 19.0) + Pen.line("M-34,42 l18,10 l-18,8 M34,42 l-18,10 l18,8", 8.0) + s("M-22,-108 H22 V-58 H48 L0,-6 L-48,-58 H-22 Z", RED, "", 17.0))
+	out["g_dice"] = icon(s(box(-82, -82, 164, 164, 28), CREAM, "", 19.0) + Pen.dot(-40, -40, 16, 16, INK) + Pen.dot(40, -40, 16, 16, INK) + Pen.dot(0, 0, 16, 16, INK) + Pen.dot(-40, 40, 16, 16, INK) + Pen.dot(40, 40, 16, 16, INK), 12.0)
+	out["g_pin"] = icon(Pen.line("M0,30 L0,112", 16.0) + s("M-40,-96 H40 L30,-34 C64,-22 74,6 74,30 H-74 C-74,6 -64,-22 -30,-34 Z", RED, "", 19.0), 22.0)
+	out["g_trophy"] = icon(Pen.tube("M-60,-66 C-120,-70 -110,10 -46,8 M60,-66 C120,-70 110,10 46,8", "#f9cb4d", 10.0, 14.0) + s("M-64,-92 H64 C66,-20 40,28 0,30 C-40,28 -66,-20 -64,-92 Z", GOLD, glint(-34, -56, 9, 20, 0.0), 18.0) + s("M-14,28 H14 V60 H46 V94 H-46 V60 H-14 Z", WOOD, "", 18.0))
+	out["g_star"] = icon(s(Pen.star(0, 6, 112, 54, 5), GOLD, "", 19.0))
+	out["g_clock"] = icon(s(round_at(0, 0, 94), CREAM, "", 19.0) + Pen.line("M0,-52 V4 L34,28", 17.0))
+	out["g_arrow"] = icon(s("M-86,-28 H10 V-72 L100,0 L10,72 V28 H-86 Z", GREEN, "", 19.0))
+	out["g_gear"] = icon(s(Pen.star(0, 0, 108, 78, 8), STEEL, "", 19.0) + Pen.dot(0, 0, 32, 32, "#6b6879", 17.0))
+	out["g_door"] = icon(s(box(-70, -100, 140, 200, 12), WOOD, Pen.line("M-36,-70 H36 M-36,-20 H36 M-36,30 H36", 8.0, "#9b6233"), 19.0) + Pen.dot(38, 4, 11, 11, "#f9cb4d", 9.0))
+	out["g_two"] = icon(s("M-110,70 C-118,0 -84,-40 -46,-40 C-8,-40 22,0 16,70 Z", ["#ffffff", "#cfd3e6"], "", 18.0) + s("M-12,76 C-20,0 14,-34 50,-34 C88,-34 120,6 112,76 Z", ORANGE, "", 18.0) + Pen.dot(-60, 18, 8, 13, INK) + Pen.dot(-28, 18, 8, 13, INK) + Pen.dot(42, 24, 8, 13, INK) + Pen.dot(74, 24, 8, 13, INK))
+	out["g_hat"] = icon(s("M-46,34 C-44,-30 -36,-70 -12,-104 C10,-112 34,-98 42,-86 C24,-84 26,-62 32,-40 C38,-10 44,16 50,34 Z", PURPLE, Pen.flat(Pen.star(-2, -34, 20, 9, 5), "#f9cb4d"), 18.0) + s("M-112,50 C-90,14 90,14 112,50 C108,84 -108,84 -112,50 Z", PURPLE, "", 18.0))
+	out["g_sword"] = icon(s("M-30,-22 H62 L112,0 L62,22 H-30 Z", STEEL, "", 18.0, Vector2(0, -12)) + s(box(-52, -58, 28, 116, 10), GOLD, "", 18.0) + s(box(-104, -15, 54, 30, 8), RED, "", 18.0), -45.0)
+	out["g_sack"] = icon(s("M-36,-60 C-100,-20 -104,40 -86,80 C-50,100 50,100 86,80 C104,40 100,-20 36,-60 Z", WOOD, "", 19.0) + s("M-52,-104 C-20,-88 20,-88 52,-104 L38,-54 H-38 Z", WOOD, "", 18.0) + Pen.dot(0, 24, 34, 34, "#f9cb4d", 13.0))
+	out["g_check"] = icon(s("M-96,2 L-58,-34 L-24,4 L62,-86 L100,-50 L-22,82 Z", GREEN, "", 19.0))
+	out["g_cross"] = icon(s("M-80,-46 L-46,-80 L0,-34 L46,-80 L80,-46 L34,0 L80,46 L46,80 L0,34 L-46,80 L-80,46 L-34,0 Z", RED, "", 19.0))
+	out["g_merge"] = icon(s("M0,-106 L74,-28 H34 V14 H-34 V-28 H-74 Z", GOLD, "", 18.0) + s(box(-70, 40, 140, 46, 12), GOLD, "", 18.0))
+	return out
+
+# --- effects -----------------------------------------------------------------
+#
+# White with the same ink, so a tint colours the fill and leaves the line alone.
+# The order is ParticleField's enum.
+static func atlas_cells() -> Array[String]:
+	var puff := "M-66,56 C-110,52 -112,4 -76,-6 C-82,-50 -32,-70 -10,-44 C10,-82 74,-66 70,-22 C112,-18 112,42 70,50 C54,80 6,80 -6,60 C-24,82 -58,78 -66,56 Z"
+	var cells: Array[String] = [
+		Pen.dot(0, 0, 118, 118, "#ffffff"),
+		Pen.dot(0, 0, 96, 96, "#ffffff", 22.0),
+		s("M-104,0 C-80,-14 -40,-60 20,-62 C74,-62 104,-34 104,2 C104,38 74,62 20,60 C-40,58 -80,14 -104,0 Z", ["#ffffff", "#c9c4cc"], "", 20.0),
+		Pen.flat("M-120,0 L20,-26 C60,-32 118,-20 118,0 C118,20 60,32 20,26 Z", "#ffffff"),
+		s(puff, ["#ffffff", "#d3cedb"], "", 18.0),
+		s("M-70,30 L-30,-76 L64,-50 L80,40 L-6,82 Z", ["#ffffff", "#c9c4cc"], "", 20.0),
+		"<circle cx='0' cy='0' r='100' fill='none' stroke='#ffffff' stroke-width='20'/>",
+		s("M0,-112 C10,-30 30,-10 112,0 C30,10 10,30 0,112 C-10,30 -30,10 -112,0 C-30,-10 -10,-30 0,-112 Z", ["#ffffff", "#ffffff"], "", 18.0),
+		s("M-96,60 C-90,-30 -20,-90 96,-84 C98,20 40,86 -58,76 Z", ["#ffffff", "#c9c4cc"], Pen.line("M-90,70 C-40,20 10,-20 60,-50", 10.0), 18.0),
+		Pen.line("M0,-100 V100 M-87,-50 L87,50 M-87,50 L87,-50", 30.0, "#ffffff"),
+		s(Pen.star(0, 0, 118, 62, 9, 0.2), ["#ffffff", "#ffffff"], "", 20.0),
+		Pen.line("M0,-70 V70 M-70,0 H70", 66.0) + Pen.line("M0,-70 V70 M-70,0 H70", 30.0, "#ffffff"),
+		s(round_at(0, 0, 92), ["#ffffff", "#e6e2ec"], glint(-34, -36, 20, 12), 18.0),
+		s(box(-70, -34, 140, 68, 12), ["#ffffff", "#d3cedb"], Pen.line("M36,-40 V40", 12.0), 20.0),
+		s("M0,-46 C-26,-92 -104,-78 -104,-14 C-104,38 -44,74 0,104 C44,74 104,38 104,-14 C104,-78 26,-92 0,-46 Z", ["#ffffff", "#e6e2ec"], "", 20.0),
+		Pen.flat("M-20,112 C-60,60 -40,20 -14,-10 C0,-40 -8,-70 -20,-104 C40,-70 70,-10 50,50 C44,80 20,100 -20,112 Z", "#ffffff"),
+	]
+	return cells
+
+# Goo left on the grass. Flat, no outline: it is on the ground, not above it.
+static func splat(seed_value: int) -> String:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 40 + seed_value
+	var d := ""
+	var points: Array[Vector2] = []
+	var arms := 9
+	for i in range(arms * 2):
+		var a := TAU * float(i) / float(arms * 2)
+		points.append(Vector2.from_angle(a) * (rng.randf_range(66, 104) if i % 2 == 0 else rng.randf_range(44, 60)))
+	for i in range(points.size()):
+		var a := points[i]
+		var b := points[(i + 1) % points.size()]
+		var mid := (a + b) * 0.5
+		if i == 0: d += "M%.1f,%.1f " % [(points[-1].x + a.x) * 0.5, (points[-1].y + a.y) * 0.5]
+		d += "Q%.1f,%.1f %.1f,%.1f " % [a.x, a.y, mid.x, mid.y]
+	var out := Pen.flat(d + "Z", "#ffffff")
+	for i in range(4):
+		var at := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(92, 112)
+		out += Pen.dot(at.x, at.y, rng.randf_range(5, 11), rng.randf_range(5, 9), "#ffffff")
+	return out
 
 func sheet(cells: Array[String], columns: int, cell: int, path: String) -> void:
 	var out := Image.create(columns * cell, int(ceil(float(cells.size()) / columns)) * cell, false, Image.FORMAT_RGBA8)
 	for i in range(cells.size()):
-		var img := raster("<svg xmlns='http://www.w3.org/2000/svg' viewBox='-128 -128 256 256' width='256' height='256'>" + cells[i] + "</svg>", cell)
+		# A margin round each cell, or a neighbour bleeds in through the mipmaps.
+		var img := Pen.raster(Pen.framed(cells[i], -140, -140, 280, 280), cell, 280.0)
 		out.blit_rect(img, Rect2i(0, 0, cell, cell), Vector2i((i % columns) * cell, (i / columns) * cell))
-	out.fix_alpha_edges()
 	out.save_png(ProjectSettings.globalize_path(path))
 
 func _init() -> void:
-	for id in weapons(): save("icons", "w_" + id, weapons()[id])
-	for id in items(): save("icons", "i_" + id, items()[id])
-	for id in glyphs(): save("icons", id, glyphs()[id], 96)
+	for id in weapons():
+		Pen.save("icons/w_" + id, weapons()[id].replace("viewBox='-128 -128 256 256'", "viewBox='-136 -136 272 272'"), 256)
+	for id in items(): Pen.save("icons/i_" + id, items()[id], 192)
+	for id in glyphs(): Pen.save("icons/" + id, glyphs()[id], 192)
 	sheet(atlas_cells(), 4, 128, "res://assets/sprites/particles.png")
 	var splats: Array[String] = []
 	for i in range(4): splats.append(splat(i))
 	sheet(splats, 4, 128, "res://assets/sprites/splats.png")
-	print("drew %d weapons, %d items" % [weapons().size(), items().size()])
+	print("drew %d weapons, %d items, %d marks" % [weapons().size(), items().size(), glyphs().size()])
 	quit()

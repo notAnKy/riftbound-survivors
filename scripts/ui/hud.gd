@@ -65,95 +65,87 @@ func draw_hud() -> void:
 func draw_clock(s: GameSession) -> void:
 	var x := SCREEN.x * 0.5
 	var left := int(ceil(s.round_time_left))
-	heading(x, 46, "WAVE %d" % s.round_number, 22, SOFT, 10)
+	heading(x, 48, "WAVE %d" % s.round_number, 24, WHITE, 11)
 	if s.round_phase == "cleanup":
-		heading(x, 104, "FINISH THEM", 36, PINK.lerp(GOLD, pulse(9.0)))
 		var rest := s.actors.get_child_count() + s.pending_spawns.size()
-		inked(Vector2(x - text_width("%d LEFT" % rest, 22) * 0.5, 136), "%d LEFT" % rest, 22, WHITE)
-	elif s.round_phase == "outro": heading(x, 104, "CLEARED", 36, TEAL)
+		heading(x, 104, "LAST ONES!", 38, Color("ffc24a").lerp(WHITE, pulse(9.0)))
+		heading(x, 138, "%d LEFT" % rest, 22, WHITE, 10)
+	elif s.round_phase == "outro": heading(x, 104, "ALL CLEAR", 38, Color("c5ec84"))
 	else:
 		# The last five seconds beat, on the second.
 		var urgent := left <= 5 and left > 0
 		var kick := pow(s.round_time_left - floor(s.round_time_left), 3.0) if urgent else 0.0
-		var size := 62 + int(kick * 26.0)
-		heading(x, 112 + kick * 8.0, str(left), size, PINK if urgent else WHITE, 18)
+		heading(x, 110 + kick * 8.0, str(left), 58 + int(kick * 26.0), Color("ff8a6b") if urgent else WHITE, 18)
 
 func draw_vitals(who: Survivor, index: int) -> void:
 	if not is_instance_valid(who.player): return
 	var right_side := index == 1
-	var wide := 400.0
-	var x: float = SCREEN.x - 40.0 - wide if right_side else 40.0
+	var wide := 380.0
+	var x: float = SCREEN.x - 36.0 - wide if right_side else 36.0
 	var hp: float = maxf(who.player.hp, 0.0)
 	var top: float = maxf(who.player.max_hp, 1.0)
 	var ratio := clampf(hp / top, 0.0, 1.0)
 	var low := ratio < 0.3 and not who.downed
-	var y := 40.0
+	var y := 38.0
 	if game.coop:
-		inked(Vector2(x, y + 2.0), "P%d" % (index + 1), 20, TEAL if index == 0 else GOLD)
-		y += 14.0
-	var bar := Rect2(x + 34.0, y, wide - 34.0, 34.0)
-	var tint := Color("ff4d6d").lerp(Color("ffa0a8"), pulse(12.0) if low else 0.0)
-	meter(bar, 0.0 if who.downed else ratio, tint, ghost("hp%d" % index), 12.0)
+		heading(x + 96.0, y + 4.0, "P%d" % (index + 1), 20, TEAL.lerp(WHITE, 0.4) if index == 0 else GOLD, 9)
+		y += 16.0
+	var bar := Rect2(x + 38.0, y, wide - 38.0, 32.0)
+	meter(bar, 0.0 if who.downed else ratio, Paint.RED.lerp(Color("ff9d8f"), pulse(12.0) if low else 0.0), ghost("hp%d" % index))
 	var beat := 1.0 + (pulse(12.0) * 0.16 if low else 0.0)
-	Icons.hud(self, "heart", Vector2(x + 24.0, y + 17.0), 32.0 * beat)
-	var words := "DOWN  -  back next wave" if who.downed else "%d / %d" % [int(ceil(hp)), int(top)]
-	inked(Vector2(bar.get_center().x - text_width(words, 23) * 0.5, y + 25.0), words, 23, WHITE)
+	Icons.hud(self, "heart", Vector2(x + 26.0, y + 17.0), 37.0 * beat)
+	var words := "BACK NEXT WAVE" if who.downed else "%d/%d" % [int(ceil(hp)), int(top)]
+	inked(Vector2(bar.get_center().x - text_width(words, 22) * 0.5, y + 24.0), words, 22, WHITE, 8)
 	# Level, and how close the next one is.
-	var slim := Rect2(x + 34.0, y + 50.0, wide - 34.0, 15.0)
-	meter(slim, rolling("xp%d" % index, 0.0), Color("8b7bff"), 0.0, 7.0)
-	draw_circle(Vector2(x + 24.0, y + 58.0), 22.0, INK, true, -1.0, true)
-	draw_circle(Vector2(x + 24.0, y + 58.0), 18.0, Color("6b58e0"), true, -1.0, true)
-	heading(x + 24.0, y + 65.0, str(who.level), 18 if who.level < 10 else 15, WHITE, 0)
+	meter(Rect2(x + 38.0, y + 49.0, (wide - 38.0) * 0.72, 13.0), rolling("xp%d" % index, 0.0), Paint.GREEN)
+	Icons.hud(self, "star", Vector2(x + 26.0, y + 57.0), 27.0)
+	heading(x + 26.0, y + 65.0, str(who.level), 17 if who.level < 10 else 14, INK, 0)
 	# Money jumps when it lands.
 	var hop := clampf(who.pocket_flash, 0.0, 1.0)
-	Icons.hud(self, "shard", Vector2(x + 24.0, y + 104.0), 22.0 + hop * 7.0)
-	title_at(Vector2(x + 52.0, y + 116.0), str(int(round(rolling("mat%d" % index, float(who.materials))))), 30 + int(hop * 5.0),
-		Color("8cffd1").lerp(WHITE, hop), 12)
-	var dials := Vector2(SCREEN.x - 78.0, SCREEN.y - 88.0)
+	Icons.hud(self, "coin", Vector2(x + 26.0, y + 104.0 - hop * 5.0), 25.0 + hop * 5.0)
+	title_at(Vector2(x + 58.0, y + 115.0), str(int(round(rolling("mat%d" % index, float(who.materials))))), 30 + int(hop * 5.0), Color("ffe27a").lerp(WHITE, hop), 13)
+	var dials := Vector2(SCREEN.x - 82.0, SCREEN.y - 96.0)
 	if game.coop: dials = Vector2(x + wide - 40.0, y + 114.0)
-	draw_abilities(who, index, dials, 26.0 if game.coop else 42.0)
+	draw_abilities(who, index, dials, 26.0 if game.coop else 40.0)
 
 func draw_abilities(who: Survivor, index: int, at: Vector2, radius: float) -> void:
-	var step := Vector2(radius * 2.0 + 26.0, 0.0)
+	var step := Vector2(radius * 2.0 + 30.0, 0.0)
 	var haste := who.stats.cooldown_multiplier()
 	var dash := 1.0 - who.player.dash_cooldown / (Player.DASH_COOLDOWN * haste)
 	var nova := 1.0 - who.nova_cooldown / (Balance.NOVA_COOLDOWN * haste)
-	dial(at - step, radius, dash, "dash", TEAL, float(flares.get("dash%d" % index, 0.0)))
-	dial(at, radius, nova, "nova", VIOLET, float(flares.get("nova%d" % index, 0.0)))
+	dial(at - step, radius, dash, "dash", Color("9fd8e8"), float(flares.get("dash%d" % index, 0.0)))
+	dial(at, radius, nova, "nova", Color("ffc768"), float(flares.get("nova%d" % index, 0.0)))
 	if game.coop: return
-	draw_badge(at - step + Vector2(0, radius + 20.0), "alt", "SHIFT")
-	draw_badge(at + Vector2(0, radius + 20.0), "special", "E")
+	draw_badge(at - step + Vector2(0, radius + 24.0), "alt", "SHIFT")
+	draw_badge(at + Vector2(0, radius + 24.0), "special", "E")
 
 func draw_tally(s: GameSession) -> void:
 	var right := SCREEN.x - 40.0
 	var y := 40.0
-	if game.coop:
-		inked(Vector2(SCREEN.x * 0.5 - text_width("%d KILLS" % s.kills, 18) * 0.5, 168), "%d KILLS" % s.kills, 18, SOFT)
+	if game.coop: heading(SCREEN.x * 0.5, 172, "%d KILLS" % s.kills, 18, WHITE, 9)
 	else:
 		var count := str(s.kills)
-		title_at(Vector2(right - display_width(count, 26), y + 24.0), count, 26, WHITE, 10)
-		Icons.hud(self, "skull", Vector2(right - display_width(count, 26) - 28.0, y + 14.0), 18.0)
+		title_at(Vector2(right - display_width(count, 28), y + 24.0), count, 28, WHITE, 12)
+		Icons.hud(self, "skull", Vector2(right - display_width(count, 28) - 32.0, y + 13.0), 24.0)
 	if game.profile.setting("show_fps"):
 		var fps := int(Engine.get_frames_per_second())
-		var tint := GOOD if fps >= 55 else (GOLD if fps >= 30 else BAD)
 		var words := "%d FPS" % fps
-		var at := Vector2(40.0, SCREEN.y - 28.0) if not game.coop else Vector2(SCREEN.x * 0.5 - text_width(words, 18) * 0.5, 192)
-		inked(at, words, 18, tint, 6)
+		inked(Vector2(40.0, SCREEN.y - 28.0) if not game.coop else Vector2(SCREEN.x * 0.5 - text_width(words, 18) * 0.5, 198), words, 18,
+			Color("c5ec84") if fps >= 55 else (GOLD if fps >= 30 else Color("ff8a6b")), 7)
 
-# A boss carries its bar along the bottom, the width of the fight.
+# A boss carries its bar along the bottom, with its name on a ribbon.
 func draw_boss_bar(boss: Enemy) -> void:
-	var bar := Rect2(SCREEN.x * 0.5 - 480.0, SCREEN.y - 62.0, 960.0, 26.0)
+	var bar := Rect2(SCREEN.x * 0.5 - 440.0, SCREEN.y - 58.0, 880.0, 26.0)
 	var ratio := clampf(boss.hp / maxf(boss.max_hp, 1.0), 0.0, 1.0)
 	var rage := boss.hp < boss.max_hp * 0.5
-	meter(bar, ratio, Color("ff3d6e").lerp(Color("ffb13d"), pulse(8.0) * 0.6 if rage else 0.0), ghost("boss"), 10.0)
-	for i in range(1, 4):
-		var x := bar.position.x + bar.size.x * 0.25 * float(i)
-		draw_rect(Rect2(x - 1.5, bar.position.y, 3.0, bar.size.y), Color(INK, 0.55))
-	Icons.hud(self, "skull", Vector2(bar.position.x - 10.0, bar.get_center().y), 30.0)
+	meter(bar, ratio, Paint.RED.lerp(Paint.ORANGE, pulse(8.0) if rage else 0.0), ghost("boss"))
+	for i in range(1, 4): draw_line(bar.position + Vector2(bar.size.x * 0.25 * i, 0), bar.position + Vector2(bar.size.x * 0.25 * i + 2.0, bar.size.y), INK, 4.0)
+	Icons.hud(self, "skull", Vector2(bar.position.x - 10.0, bar.get_center().y), 34.0)
 	var name := String(boss.definition.get("name", "BOSS"))
-	title_at(Vector2(bar.position.x + 28.0, bar.position.y - 14.0), name, 28, WHITE, 12)
-	var note := String(boss.definition.get("title", ""))
-	inked(Vector2(bar.end.x - text_width(note, 20), bar.position.y - 14.0), note, 20, Color("ffb3c4"))
+	var wide := display_width(name, 27) + 70.0
+	var tag := Rect2(SCREEN.x * 0.5 - wide * 0.5, bar.position.y - 62.0, wide, 46.0)
+	Cut.ribbon(self, tag, Paint.RED)
+	heading(SCREEN.x * 0.5, tag.position.y + 33.0, name, 27, WHITE, 9)
 
 # Where the boss is, when it is not in view.
 func draw_boss_pointer(s: GameSession) -> void:
@@ -164,34 +156,32 @@ func draw_boss_pointer(s: GameSession) -> void:
 	var way := (at - middle).normalized()
 	var reach := minf(frame.size.x * 0.5 / maxf(absf(way.x), 0.001), frame.size.y * 0.5 / maxf(absf(way.y), 0.001))
 	var tip := middle + way * reach + way * pulse(7.0) * 10.0
-	draw_circle(tip, 34.0, INK, true, -1.0, true)
-	draw_circle(tip, 29.0, Color("ff3d6e"), true, -1.0, true)
-	Icons.hud(self, "skull", tip, 20.0)
 	var side := way.orthogonal()
-	draw_colored_polygon(PackedVector2Array([tip + way * 58.0, tip + way * 36.0 + side * 16.0, tip + way * 36.0 - side * 16.0]), Color("ff3d6e"))
+	Cut.lay(self, PackedVector2Array([tip + way * 66.0, tip + way * 22.0 + side * 28.0, tip - way * 30.0 + side * 24.0, tip - way * 30.0 - side * 24.0, tip + way * 22.0 - side * 28.0]), Paint.RED, 5.0)
+	Icons.hud(self, "skull", tip, 26.0)
 
 const BANNER_TIME := 2.4
 
-# The wave, the boss, the clear: one line that slams in and gets out.
+# The wave, the boss, the clear: big letters dropped on the screen one at a
+# time, and a ribbon under them if there is anything to add.
 func draw_banner(s: GameSession) -> void:
 	if s.banner == "" or s.banner_age >= BANNER_TIME: return
 	var t := s.banner_age
-	var come := out_cubic(t / 0.22)
-	var go := out_cubic((t - BANNER_TIME + 0.30) / 0.30) if t > BANNER_TIME - 0.30 else 0.0
-	var y := 300.0
-	var tall := 66.0 * come * (1.0 - go)
-	if tall < 1.0: return
-	var lean := 40.0
-	draw_colored_polygon(PackedVector2Array([Vector2(0, y - tall + lean), Vector2(SCREEN.x, y - tall - lean * 0.2),
-		Vector2(SCREEN.x, y + tall - lean), Vector2(0, y + tall + lean * 0.2)]), Color(INK, 0.80))
-	for edge in [-1.0, 1.0]:
-		draw_line(Vector2(0, y + tall * edge + (lean if edge < 0.0 else lean * 0.2)),
-			Vector2(SCREEN.x, y + tall * edge - (lean * 0.2 if edge < 0.0 else lean)), PINK if s.boss_alive() else VIOLET, 4.0, true)
-	if go > 0.4: return
-	var slam := 1.0 + (1.0 - come) * 1.6
-	draw_set_transform(Vector2(SCREEN.x * 0.5 + (t - 1.2) * 14.0, y + 14.0), 0.0, Vector2(slam, slam))
-	heading(0.0, 4.0 if s.banner_note != "" else 16.0, s.banner, 68, WHITE, 18)
+	var go := out_cubic((t - BANNER_TIME + 0.25) / 0.25) if t > BANNER_TIME - 0.25 else 0.0
+	var size := 84
+	var x := SCREEN.x * 0.5 - display_width(s.banner, size) * 0.5
+	for i in range(s.banner.length()):
+		var come := out_back((t - float(i) * 0.028) / 0.26)
+		if t > float(i) * 0.028:
+			var scale_by := maxf(0.01, (2.0 - come) * (1.0 - go))
+			var wide := display_width(s.banner[i], size)
+			draw_set_transform(Vector2(x + wide * 0.5, 292.0 - (1.0 - come) * 60.0 + (6.0 if i % 2 == 0 else -5.0)), (0.035 if i % 2 == 0 else -0.04), Vector2(scale_by, scale_by))
+			title_at(Vector2(-wide * 0.5, 30.0), s.banner[i], size, WHITE, 24)
+		x += display_width(s.banner[i], size)
 	flat()
-	if s.banner_note != "" and come >= 1.0:
-		var wide := text_width(s.banner_note, 26)
-		inked(Vector2(SCREEN.x * 0.5 - wide * 0.5 - (t - 1.2) * 14.0, y + 52.0), s.banner_note, 26, GOLD)
+	if s.banner_note == "" or t < 0.35 or go > 0.0: return
+	var open := out_back((t - 0.35) / 0.25)
+	var wide := (text_width(s.banner_note, 27) + 60.0) * open
+	var tag := Rect2(SCREEN.x * 0.5 - wide * 0.5, 352, wide, 48)
+	Cut.ribbon(self, tag, Paint.RED if s.boss_alive() else Paint.GREEN.darkened(0.08))
+	if open > 0.85: inked(Vector2(SCREEN.x * 0.5 - text_width(s.banner_note, 27) * 0.5, 385), s.banner_note, 27, WHITE, 8)

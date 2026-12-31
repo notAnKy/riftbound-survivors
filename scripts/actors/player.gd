@@ -8,9 +8,14 @@ signal evaded
 signal healed(amount: float)
 signal dashing(at: Vector2)
 signal footstep(at: Vector2)
+# The stomp has come down.
+signal landed
 
 const DASH_SPEED := 3.1
 const DASH_TIME := 0.16
+# Up, and down again.
+const STOMP_TIME := 0.24
+const STOMP_HEIGHT := 78.0
 const DASH_COOLDOWN := 4.0
 const BODY_RADIUS := 16.0
 const BASE_PICKUP_RADIUS := 120.0
@@ -24,6 +29,9 @@ var base_speed := 290.0
 var hp := 100.0
 var dash_cooldown := 0.0
 var dash_time := 0.0
+# Counts down through a stomp. It lands at zero.
+var stomp_time := 0.0
+var mercy := 0.0
 var last_move := Vector2.RIGHT
 var hit_flash := 0.0
 var alive := true
@@ -55,12 +63,13 @@ func _ready() -> void:
 	var shape: CollisionShape2D = $Magnet/Shape
 	shape.shape = shape.shape.duplicate()
 	refresh_pickup_radius()
+	rig.rate = 3.3
+	rig.bounce = 0.11
 	rig.stepped.connect(func(_at: Vector2) -> void: footstep.emit(position + Vector2(0, SIZE * ActorRig.GROUND)))
-	wear("char_runner", Color("1b8f86"))
+	wear("char_runner")
 
-# The character's own art and the colour of its feet.
-func wear(id: String, foot: Color) -> void:
-	rig.setup(id, SIZE, foot)
+func wear(id: String) -> void:
+	rig.setup(id, SIZE)
 
 func refresh_pickup_radius() -> void:
 	($Magnet/Shape as CollisionShape2D).shape.radius = BASE_PICKUP_RADIUS + stats.get_stat("pickup_radius")
@@ -69,10 +78,17 @@ func _physics_process(delta: float) -> void:
 	if downed: return
 	dash_cooldown = maxf(0.0, dash_cooldown - delta)
 	hit_flash = maxf(0.0, hit_flash - delta)
+	mercy = maxf(0.0, mercy - delta)
 	if alive:
 		var regen := stats.regen_per_second()
 		if regen > 0.0: hp = minf(max_hp, hp + regen * delta)
 	heal_flash = maxf(0.0, heal_flash - delta)
+	if stomp_time > 0.0:
+		stomp_time -= delta
+		if stomp_time <= 0.0:
+			rig.lift = 0.0
+			rig.punch = 1.4
+			landed.emit()
 	var direction := Controls.vector_for(input_source)
 	if direction != Vector2.ZERO: last_move = direction
 	if dash_time > 0.0:
@@ -89,10 +105,16 @@ func _physics_process(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	if downed: return
-	if hit_flash > 0.0: rig.tint = Color(2.0, 0.55, 0.6)
-	elif heal_flash > 0.0: rig.tint = Color(0.75, 1.6, 1.0)
+	if hit_flash > 0.0: rig.tint = Color(1.0, 0.62, 0.58)
+	elif heal_flash > 0.0: rig.tint = Color(0.80, 1.0, 0.72)
 	else: rig.tint = tint
 	rig.stance = 0.9 if dash_time > 0.0 else 0.0
+	if stomp_time > 0.0:
+		# Quick up, a moment at the top, and down like a dropped brick.
+		var t := 1.0 - stomp_time / STOMP_TIME
+		rig.lift = STOMP_HEIGHT * (1.0 - pow(absf(t * 2.0 - 1.0), 2.4))
+		rig.stance = 0.7 if t < 0.35 else (0.0 if t < 0.65 else 0.9)
+	else: rig.lift = 0.0
 	rig.tick(delta, velocity, speed * Balance.PACE)
 
 # The eyes follow whatever is being shot at, even when the legs do not.
@@ -110,6 +132,9 @@ func dash() -> bool:
 	dash_time = DASH_TIME
 	dash_cooldown = DASH_COOLDOWN * stats.cooldown_multiplier()
 	return true
+
+func stomp() -> void:
+	stomp_time = STOMP_TIME
 
 # Toggling the collision layer is what actually takes a downed player out of
 # the fight: enemies mask PLAYER to find a target, so clearing the layer makes
@@ -137,11 +162,13 @@ func heal(amount: float) -> void:
 
 func hurt(amount: float) -> void:
 	if not alive: return
-	# A dash passes through trouble. It is the one move on a cooldown, and it
+	# A dash passes through trouble, and a stomp is over its head. It is the one move on a cooldown, and it
 	# used to be possible to dash into a hit that killed you.
-	if dash_time > 0.0 or stats.dodges(rng):
+	if mercy > 0.0: return
+	if dash_time > 0.0 or stomp_time > 0.0 or stats.dodges(rng):
 		evaded.emit()
 		return
+	mercy = Balance.MERCY
 	hp = maxf(0.0, hp - stats.damage_taken(amount))
 	hit_flash = 0.12
 	rig.hit(1.0)

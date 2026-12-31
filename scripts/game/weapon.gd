@@ -13,9 +13,9 @@ var aim := 0.0
 var flash := 0.0
 # How the weapon is moving in the hand: 1 the instant it acts, settling to 0.
 var recoil := 0.0
-var swing := 0.0
-var swing_arc := 2.0
-var swing_reach := 150.0
+# The swing it is in the middle of, if any, and which way the last one went.
+var swinging: MeleeSwing = null
+var way := 1.0
 # Orbitals carry their own angle and the radius they were last drawn at,
 # so the visual and the damage check agree.
 var orbit := 0.0
@@ -28,7 +28,6 @@ func _init(weapon_id: String = "pistol", weapon_tier: int = 1) -> void:
 func settle(delta: float) -> void:
 	flash = maxf(0.0, flash - delta)
 	recoil = maxf(0.0, recoil - delta * 7.0)
-	swing = maxf(0.0, swing - delta * 4.6)
 
 func def() -> Dictionary:
 	return WeaponCatalog.get_weapon(id)

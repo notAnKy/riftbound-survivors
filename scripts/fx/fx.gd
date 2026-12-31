@@ -5,48 +5,53 @@ extends Node2D
 # simulation. One method per event, so what a kill looks like is decided here
 # and nowhere else, and the game code reads as what happened rather than how it
 # was decorated.
+#
+# All of it is drawn: flat colour, the same ink as the slimes, hard edges.
+# Things shrink away rather than fade, because ink does not fade.
 
-const INK := Color("1b1029")
+const INK := Paint.INK
 
 var decals := ParticleField.new()
-var floor_light := ParticleField.new()
 var chunks := ParticleField.new()
 var sparks := ParticleField.new()
 var overlay := Node2D.new()
 # Scales every burst. Set from the quality preset.
 var amount := 1.0
 
-# Short-lived shapes that particles cannot be: lightning, and bodies popping.
+# Short-lived shapes that particles cannot be: lightning, and slimes going flat.
 var bolts: Array[Dictionary] = []
+var rings: Array[Dictionary] = []
 var corpses: Array[Dictionary] = []
+var dead_face: Texture2D
 
 func _ready() -> void:
 	var sheet := load("res://assets/sprites/particles.png") as Texture2D
-	var mix := load("res://shaders/particles.gdshader") as Shader
-	var add := load("res://shaders/particles_add.gdshader") as Shader
-	decals.setup(240, load("res://assets/sprites/splats.png"), mix, Vector2(4, 1))
-	decals.fade = 0.35
+	var shader := load("res://shaders/particles.gdshader") as Shader
+	dead_face = load("res://assets/sprites/face_dead.png")
+	decals.setup(260, load("res://assets/sprites/splats.png"), shader, Vector2(4, 1))
+	decals.fade = 0.12
 	decals.z_index = -9
-	floor_light.setup(160, sheet, add)
-	floor_light.fade = 1.0
-	floor_light.z_index = -8
-	chunks.setup(700, sheet, mix)
-	chunks.fade = 0.35
+	chunks.setup(700, sheet, shader)
+	chunks.fade = 0.10
 	chunks.z_index = 3
-	sparks.setup(1100, sheet, add)
+	sparks.setup(900, sheet, shader)
+	sparks.fade = 0.10
 	sparks.z_index = 6
-	for field in [decals, floor_light, chunks, sparks]: add_child(field)
-	overlay.z_index = 5
+	for field in [decals, chunks, sparks]: add_child(field)
+	overlay.z_index = -4
 	overlay.draw.connect(draw_overlay)
 	add_child(overlay)
+	bolt_node.z_index = 6
+	bolt_node.draw.connect(draw_bolts)
+	add_child(bolt_node)
+
+var bolt_node := Node2D.new()
 
 func clear() -> void:
-	for field in [decals, floor_light, chunks, sparks]: field.clear()
+	for field in [decals, chunks, sparks]: field.clear()
 	bolts.clear()
+	rings.clear()
 	corpses.clear()
-
-static func hot(colour: Color, power: float = 1.6, alpha: float = 1.0) -> Color:
-	return Color(colour.r * power, colour.g * power, colour.b * power, alpha)
 
 func many(base: int) -> int:
 	return maxi(1, int(round(float(base) * amount)))
@@ -54,147 +59,176 @@ func many(base: int) -> int:
 func spray(angle: float, spread: float, low: float, high: float) -> Vector2:
 	return Vector2.from_angle(angle + randf_range(-spread, spread)) * randf_range(low, high)
 
-func light(at: Vector2, colour: Color, size: float, life: float = 0.22, alpha: float = 0.5) -> void:
-	floor_light.emit(ParticleField.GLOW, at, Vector2.ZERO, life, size, size * 0.7, hot(colour, 1.0, alpha))
+func around(low: float, high: float) -> Vector2:
+	return Vector2.from_angle(randf() * TAU) * randf_range(low, high)
 
-func ring(at: Vector2, colour: Color, from: float, to: float, life: float, power: float = 1.6) -> void:
-	sparks.emit(ParticleField.RING, at, Vector2.ZERO, life, from * 2.4, to * 2.4, hot(colour, power))
+# --- the pieces --------------------------------------------------------------
+
+func puff(at: Vector2, velocity: Vector2, size: float, colour: Color = Paint.WHITE, life: float = 0.42) -> void:
+	chunks.emit(ParticleField.PUFF, at, velocity, life * randf_range(0.8, 1.2), size, size * 0.25, colour, 3.0, 0.0, randf_range(-0.5, 0.5), randf_range(-1.5, 1.5))
+
+func burst(at: Vector2, size: float, colour: Color = Paint.WHITE, life: float = 0.11) -> void:
+	sparks.emit(ParticleField.BURST, at, Vector2.ZERO, life, size, size * 0.55, colour, 0.0, 0.0, randf() * TAU, 3.0)
+
+func goo(at: Vector2, velocity: Vector2, size: float, colour: Color) -> void:
+	chunks.emit(ParticleField.GOO, at, velocity, randf_range(0.35, 0.60), size, size * 0.45, colour, 1.0, 780.0)
+
+func ring(at: Vector2, colour: Color, from: float, to: float, life: float) -> void:
+	rings.append({"at": at, "colour": colour, "from": from, "to": to, "life": life, "age": 0.0})
+
+# A stain on the floor. Mixed with the floor's own shadow, so it lies in it.
+func stain(at: Vector2, colour: Color, size: float, life: float) -> void:
+	decals.emit(randi() % 4, at, Vector2.ZERO, life, size, size, ActorRig.shade.lerp(colour, 0.45), 0.0, 0.0, randf() * TAU)
+
+# --- shooting and being shot -------------------------------------------------
 
 func muzzle(at: Vector2, facing: float, colour: Color, power: float) -> void:
-	sparks.emit(ParticleField.GLOW, at, Vector2.ZERO, 0.09, 66.0 * power, 20.0, hot(colour, 1.4, 0.45))
-	sparks.emit(ParticleField.STAR, at, Vector2.from_angle(facing) * 40.0, 0.08, 52.0 * power, 18.0, Color(2.0, 1.9, 1.6), 0.0, 0.0, facing)
-	for i in range(many(int(3.0 * power))):
-		sparks.emit(ParticleField.STREAK, at, spray(facing, 0.5, 180, 420), randf_range(0.08, 0.18), 13.0, 3.0, hot(colour, 1.8), 6.0)
-	light(at, colour, 190.0 * power, 0.12, 0.30)
+	burst(at, 40.0 * power, Color("fff0a8"), 0.07)
+	for i in range(many(int(1.6 * power))): puff(at, spray(facing, 0.5, 90, 220), 15.0 * power, Paint.WHITE, 0.24)
+	if power >= 1.4: puff(at, Vector2.from_angle(facing) * 120.0, 28.0, colour.lerp(Paint.WHITE, 0.6), 0.28)
 
 # A spent case, tossed over the shoulder.
 func casing(at: Vector2, facing: float) -> void:
-	chunks.emit(ParticleField.SHARD, at, Vector2(-signf(cos(facing)) * randf_range(60, 130), randf_range(-190, -120)), 0.55, 7.0, 7.0, Color("ffd34d"), 0.0, 760.0, randf() * TAU, randf_range(-18, 18))
+	chunks.emit(ParticleField.CASING, at, Vector2(-signf(cos(facing)) * randf_range(60, 130), randf_range(-210, -140)), 0.55, 13.0, 13.0, Paint.YELLOW, 0.0, 860.0, randf() * TAU, randf_range(-18, 18))
 
 func impact(at: Vector2, facing: float, colour: Color, crit: bool) -> void:
-	sparks.emit(ParticleField.GLOW, at, Vector2.ZERO, 0.12, 74.0 if crit else 44.0, 12.0, hot(colour, 1.5, 0.30))
-	for i in range(many(9 if crit else 4)):
-		sparks.emit(ParticleField.STREAK, at, spray(facing + PI, 1.0, 120, 420 if crit else 300), randf_range(0.10, 0.24), 13.0, 2.0, hot(colour, 1.7), 5.0)
-	if crit:
-		sparks.emit(ParticleField.STAR, at, Vector2.ZERO, 0.16, 110.0, 30.0, Color(2.2, 1.8, 0.8), 0.0, 0.0, randf() * TAU)
-		ring(at, Color(1.0, 0.85, 0.4), 6.0, 34.0, 0.18)
+	burst(at, 66.0 if crit else 36.0, Color("ffd94f") if crit else Paint.WHITE, 0.13 if crit else 0.09)
+	for i in range(many(5 if crit else 2)):
+		sparks.emit(ParticleField.STREAK, at, spray(facing + PI, 1.1, 160, 420 if crit else 300), randf_range(0.10, 0.18), 15.0, 5.0, INK if i % 2 == 0 else colour, 4.0)
+	if crit: sparks.emit(ParticleField.STAR, at + around(14, 26), around(40, 90), 0.30, 26.0, 8.0, Color("ffd94f"), 2.0, 0.0, randf(), 5.0)
 
-# What comes off a body while it is still standing.
-func bleed(at: Vector2, facing: float, colour: Color) -> void:
-	for i in range(many(2)):
-		chunks.emit(ParticleField.GOO, at, spray(facing, 0.7, 90, 240) + Vector2(0, -70), randf_range(0.25, 0.42), randf_range(8, 13), 3.0, colour, 1.0, 620.0)
-
-func death(at: Vector2, facing: float, colour: Color, radius: float, texture: Texture2D, scale_px: float, flipped: bool) -> void:
-	var k := clampf(radius / 15.0, 0.8, 3.2)
-	corpses.append({"at": at, "tex": texture, "size": scale_px, "flip": flipped, "age": 0.0, "dir": facing})
-	decals.emit(randi() % 4, at + Vector2(0, radius * 0.9), Vector2.ZERO, randf_range(9.0, 14.0), 74.0 * k, 84.0 * k, Color(colour.r * 0.42, colour.g * 0.38, colour.b * 0.48, 0.55), 0.0, 0.0, randf() * TAU)
-	for i in range(many(int(8.0 * k))):
-		chunks.emit(ParticleField.GOO, at, spray(facing, 1.5, 70, 330 * sqrt(k)) + Vector2(0, -110), randf_range(0.35, 0.7), randf_range(11, 22) * sqrt(k), 3.0, colour.lightened(randf() * 0.25), 1.2, 700.0)
-	for i in range(many(int(3.0 * k))):
-		chunks.emit(ParticleField.SMOKE, at, spray(randf() * TAU, 0.0, 20, 80), randf_range(0.3, 0.5), 20.0 * k, 46.0 * k, Color(colour.r, colour.g, colour.b, 0.20), 2.0)
-	for i in range(many(int(5.0 * k))):
-		sparks.emit(ParticleField.STREAK, at, spray(facing, 1.2, 160, 480), randf_range(0.12, 0.28), 15.0, 2.0, hot(colour, 1.7), 4.0)
-	ring(at, colour, radius * 0.5, radius * 2.8, 0.22, 1.1)
-	light(at, colour, 230.0 * k, 0.25, 0.32)
+func death(at: Vector2, facing: float, colour: Color, radius: float, texture: Texture2D, scale_px: float, flipped: bool, tint: Color = Color.WHITE) -> void:
+	var k := clampf(radius / 18.0, 0.8, 3.6)
+	corpses.append({"at": at + Vector2(0, scale_px * ActorRig.GROUND), "tex": texture, "size": scale_px, "flip": flipped, "tint": tint, "age": 0.0, "dir": facing})
+	stain(at + Vector2(0, radius * 0.8) + Vector2.from_angle(facing) * 20.0, colour, 70.0 * k, randf_range(9.0, 14.0))
+	for i in range(many(int(6.0 * k))): goo(at, spray(facing, 1.3, 90, 330 * sqrt(k)) + Vector2(0, -150), randf_range(15, 27) * sqrt(k), colour)
+	for i in range(many(int(2.0 * k))): puff(at + around(0, radius), around(30, 90), 24.0 * sqrt(k))
 
 func explosion(at: Vector2, colour: Color, radius: float) -> void:
-	sparks.emit(ParticleField.GLOW, at, Vector2.ZERO, 0.26, radius * 2.4, radius * 1.2, hot(colour, 1.1, 0.20))
-	sparks.emit(ParticleField.DISC, at, Vector2.ZERO, 0.06, radius * 0.7, radius * 1.1, Color(colour.r * 0.5 + 0.5, colour.g * 0.5 + 0.45, colour.b * 0.5 + 0.35, 0.35))
-	ring(at, colour, radius * 0.45, radius, 0.32, 1.3)
-	for i in range(many(16)):
-		chunks.emit(ParticleField.SMOKE, at + Vector2.from_angle(randf() * TAU) * radius * 0.3, spray(randf() * TAU, 0.0, 60, radius * 1.7), randf_range(0.35, 0.75), radius * 0.35, radius * 0.75, Color(0.20, 0.13, 0.26, 0.55).lerp(Color(colour.r, colour.g, colour.b, 0.65), randf() * 0.7), 3.2)
-	for i in range(many(20)):
-		sparks.emit(ParticleField.STREAK, at, spray(randf() * TAU, 0.0, 240, 720), randf_range(0.18, 0.42), 22.0, 3.0, hot(colour, 2.0), 3.4)
-	decals.emit(randi() % 4, at, Vector2.ZERO, 8.0, radius * 1.5, radius * 1.6, Color(0.05, 0.03, 0.08, 0.55), 0.0, 0.0, randf() * TAU)
-	light(at, colour, radius * 4.0, 0.35, 0.35)
+	sparks.emit(ParticleField.BURST, at, Vector2.ZERO, 0.16, radius * 1.5, radius * 2.0, Color("ffb03b"), 0.0, 0.0, randf() * TAU, 1.0)
+	sparks.emit(ParticleField.BURST, at, Vector2.ZERO, 0.11, radius * 0.9, radius * 1.2, Color("fff0a8"), 0.0, 0.0, randf() * TAU, -2.0)
+	ring(at, Paint.WHITE, radius * 0.5, radius, 0.20)
+	var n := many(13)
+	for i in range(n):
+		var a := TAU * float(i) / float(n) + randf() * 0.4
+		puff(at + Vector2.from_angle(a) * radius * randf_range(0.25, 0.75), Vector2.from_angle(a) * radius * randf_range(0.5, 1.3), radius * randf_range(0.34, 0.58), Color("f3e6d6") if i % 3 > 0 else Color("e0a873"), 0.55)
+	for i in range(many(7)): chunks.emit(ParticleField.CHIP, at, around(radius, radius * 3.2) + Vector2(0, -160), randf_range(0.4, 0.7), randf_range(12, 20), 8.0, colour.lerp(Color("b98a88"), 0.5), 0.6, 800.0, randf() * TAU, randf_range(-14, 14))
+	stain(at, INK, radius * 1.5, 9.0)
 
-func nova(at: Vector2, colour: Color, radius: float) -> void:
-	sparks.emit(ParticleField.GLOW, at, Vector2.ZERO, 0.45, radius * 1.8, radius * 3.0, hot(colour, 0.5, 0.10))
-	for i in range(3): ring(at, colour.lerp(Color("38e8ff"), float(i) * 0.4), 90.0, radius * (1.0 - float(i) * 0.18), 0.42 + float(i) * 0.09, 0.9)
-	for i in range(many(30)):
-		var a := TAU * float(i) / 30.0
-		sparks.emit(ParticleField.STREAK, at + Vector2.from_angle(a) * 90.0, Vector2.from_angle(a) * randf_range(620, 1050), randf_range(0.25, 0.45), 18.0, 4.0, hot(colour, 1.1), 2.4)
-	light(at, colour, radius * 4.0, 0.6, 0.35)
+# The stomp, where the slime comes down.
+func stomp(at: Vector2, reach: float) -> void:
+	burst(at, 120.0, Paint.WHITE, 0.10)
+	var n := many(22)
+	for i in range(n):
+		var a := TAU * float(i) / float(n) + randf() * 0.12
+		puff(at + Vector2.from_angle(a) * 56.0, Vector2.from_angle(a) * reach * randf_range(2.6, 3.3), randf_range(34, 58), Paint.WHITE.lerp(ActorRig.shade, 0.25 if i % 2 == 0 else 0.0), 0.44)
+	for i in range(many(10)): chunks.emit(ParticleField.CHIP, at + around(20, 90), around(80, 300) + Vector2(0, -260), randf_range(0.4, 0.7), randf_range(12, 22), 9.0, ActorRig.shade.lerp(Color("a5714a"), 0.4), 0.4, 900.0, randf() * TAU, randf_range(-14, 14))
+
+# --- getting about -----------------------------------------------------------
 
 func dash_trail(at: Vector2, facing: float, colour: Color) -> void:
-	sparks.emit(ParticleField.STREAK, at + Vector2(randf_range(-16, 16), randf_range(-24, 18)), Vector2.from_angle(facing) * randf_range(140, 300), 0.22, 30.0, 6.0, hot(colour, 1.3, 0.8), 3.0)
+	sparks.emit(ParticleField.STREAK, at + Vector2(randf_range(-16, 16), randf_range(-20, 20)), Vector2.from_angle(facing) * randf_range(140, 300), 0.20, 24.0, 8.0, Paint.WHITE, 3.0)
+	if randf() < 0.5: puff(at + Vector2(randf_range(-10, 10), 20), Vector2.from_angle(facing) * 90.0, 24.0, colour.lerp(Paint.WHITE, 0.55), 0.32)
 
-func dust(at: Vector2) -> void:
-	chunks.emit(ParticleField.SMOKE, at, Vector2(randf_range(-26, 26), randf_range(-34, -12)), 0.34, 9.0, 22.0, Color(0.80, 0.75, 0.95, 0.20), 1.5)
+func dust(at: Vector2, size: float = 14.0) -> void:
+	for side in [-1.0, 1.0]: puff(at + Vector2(side * size * 0.8, 0), Vector2(side * randf_range(24, 52), randf_range(-26, -8)), size, ActorRig.shade.lerp(Paint.WHITE, 0.55), 0.26)
+
+# Where a slime has been.
+func track_mark(at: Vector2, size: float) -> void:
+	decals.emit(randi() % 4, at, Vector2.ZERO, 2.6, size, size * 0.5, ActorRig.shade, 0.0, 0.0, randf() * TAU)
+
+func arrive(at: Vector2, colour: Color, radius: float) -> void:
+	for i in range(many(5)): puff(at + Vector2(randf_range(-radius, radius), radius), Vector2(randf_range(-90, 90), randf_range(-70, -10)), radius * 1.1, ActorRig.shade.lerp(Paint.WHITE, 0.45))
+	for i in range(many(3)): goo(at, spray(-PI * 0.5, 0.8, 140, 300), 15.0, colour)
+
+# --- good news ---------------------------------------------------------------
 
 func sparkle(at: Vector2, colour: Color, count: int, reach: float) -> void:
 	for i in range(many(count)):
-		sparks.emit(ParticleField.STAR, at, spray(randf() * TAU, 0.0, reach * 0.4, reach), randf_range(0.25, 0.5), randf_range(16, 30), 3.0, hot(colour, 1.6), 3.0, 0.0, randf() * TAU, randf_range(-4, 4))
+		sparks.emit(ParticleField.STAR, at, around(reach * 0.4, reach), randf_range(0.28, 0.55), randf_range(18, 32), 6.0, colour, 3.0, 0.0, randf() * TAU, randf_range(-4, 4))
 
 func pickup(at: Vector2, colour: Color) -> void:
-	sparks.emit(ParticleField.GLOW, at, Vector2.ZERO, 0.14, 46.0, 14.0, hot(colour, 1.3, 0.30))
-	sparkle(at, colour, 3, 150.0)
+	sparks.emit(ParticleField.STAR, at + around(10, 26), Vector2(0, -60), 0.24, 22.0, 6.0, colour, 1.0, 0.0, randf(), 4.0)
 
 func heal(at: Vector2) -> void:
-	for i in range(many(7)):
-		sparks.emit(ParticleField.STAR, at + Vector2(randf_range(-24, 24), randf_range(-10, 24)), Vector2(0, randf_range(-120, -50)), randf_range(0.4, 0.7), 18.0, 5.0, Color(0.5, 2.0, 0.9), 1.0)
-	ring(at, Color(0.3, 1.0, 0.55), 12.0, 46.0, 0.3, 1.2)
+	for i in range(many(5)):
+		sparks.emit(ParticleField.PLUS, at + Vector2(randf_range(-26, 26), randf_range(-10, 20)), Vector2(0, randf_range(-120, -60)), randf_range(0.45, 0.75), 20.0, 8.0, Color("8fe06a"), 1.0)
 
 func level_up(at: Vector2) -> void:
-	for i in range(many(30)):
-		sparks.emit(ParticleField.STREAK, at + Vector2(randf_range(-34, 34), 26), Vector2(randf_range(-20, 20), randf_range(-620, -260)), randf_range(0.35, 0.7), 24.0, 4.0, Color(2.2, 1.7, 0.6), 2.0)
-	ring(at, Color(1.0, 0.82, 0.3), 10.0, 120.0, 0.5, 2.0)
-	light(at, Color(1.0, 0.8, 0.35), 520.0, 0.7, 0.6)
-
-func arrive(at: Vector2, colour: Color, radius: float) -> void:
-	ring(at, colour, radius * 2.4, radius * 0.6, 0.18, 1.6)
-	for i in range(many(6)):
-		sparks.emit(ParticleField.STREAK, at + Vector2(0, radius), spray(-PI * 0.5, 0.7, 120, 320), randf_range(0.15, 0.3), 16.0, 3.0, hot(colour, 1.5), 3.0)
-	for i in range(many(3)): dust(at + Vector2(randf_range(-radius, radius), radius))
+	sparkle(at, Color("ffd94f"), 16, 520.0)
+	ring(at, Color("ffd94f"), 14.0, 110.0, 0.35)
 
 func ember(at: Vector2) -> void:
-	for i in range(many(3)):
-		sparks.emit(ParticleField.GLOW, at + Vector2(randf_range(-16, 16), randf_range(-20, 14)), Vector2(randf_range(-30, 30), randf_range(-150, -60)), randf_range(0.3, 0.55), randf_range(18, 34), 4.0, Color(2.0, 0.8, 0.2), 1.0)
+	for i in range(many(2)):
+		sparks.emit(ParticleField.FLAME, at + Vector2(randf_range(-16, 16), randf_range(-14, 12)), Vector2(randf_range(-20, 20), randf_range(-130, -60)), randf_range(0.25, 0.45), randf_range(20, 32), 5.0, [Color("ff8a35"), Color("ffc14a"), Color("f0604d")][randi() % 3], 1.0)
 
-# Something drifting past the camera, so the air is never empty.
-func mote(at: Vector2, colour: Color) -> void:
-	sparks.emit(ParticleField.GLOW, at, Vector2(randf_range(-14, 14), randf_range(-30, -8)), randf_range(2.5, 5.0), randf_range(5, 14), 3.0, hot(colour, 1.1, 0.55))
+# Something always in the air: leaves, dust, snow, sparks.
+func mote(at: Vector2, kind: String, colour: Color) -> void:
+	match kind:
+		"leaf": sparks.emit(ParticleField.LEAF, at, Vector2(randf_range(-70, -30), randf_range(24, 52)), randf_range(3.0, 5.0), randf_range(11, 17), 9.0, colour, 0.0, 0.0, randf() * TAU, randf_range(-1.6, 1.6))
+		"snow": sparks.emit(ParticleField.SPOT, at, Vector2(randf_range(-36, -8), randf_range(50, 90)), randf_range(3.0, 5.0), randf_range(5, 11), 5.0, colour)
+		"ember": sparks.emit(ParticleField.SPOT, at, Vector2(randf_range(-20, 24), randf_range(-74, -34)), randf_range(2.0, 3.6), randf_range(5, 10), 2.0, colour)
+		_: sparks.emit(ParticleField.STREAK, at, Vector2(randf_range(-190, -130), randf_range(-8, 14)), randf_range(1.4, 2.4), randf_range(12, 20), 8.0, colour)
 
 func lightning(points: PackedVector2Array, colour: Color) -> void:
 	bolts.append({"points": points, "colour": colour, "age": 0.0, "seed": randi()})
-	for at in points:
-		sparks.emit(ParticleField.GLOW, at, Vector2.ZERO, 0.16, 84.0, 20.0, hot(colour, 1.5, 0.30))
-		for i in range(many(3)): sparks.emit(ParticleField.STREAK, at, spray(randf() * TAU, 0.0, 120, 340), 0.16, 14.0, 2.0, hot(colour, 2.0), 4.0)
+	for i in range(1, points.size()): burst(points[i], 38.0, Color("fff0a8"), 0.12)
 
-const BOLT_TIME := 0.16
-const CORPSE_TIME := 0.20
+const BOLT_TIME := 0.18
+const CORPSE_TIME := 0.42
 
 func _process(delta: float) -> void:
-	if bolts.is_empty() and corpses.is_empty(): return
-	for bolt in bolts: bolt.age += delta
-	for corpse in corpses: corpse.age += delta
-	bolts = bolts.filter(func(b: Dictionary) -> bool: return b.age < BOLT_TIME)
-	corpses = corpses.filter(func(c: Dictionary) -> bool: return c.age < CORPSE_TIME)
-	overlay.queue_redraw()
+	if not bolts.is_empty() or not rings.is_empty():
+		for bolt in bolts: bolt.age += delta
+		for wave in rings: wave.age += delta
+		bolts = bolts.filter(func(b: Dictionary) -> bool: return b.age < BOLT_TIME)
+		rings = rings.filter(func(r: Dictionary) -> bool: return r.age < r.life)
+		bolt_node.queue_redraw()
+	if not corpses.is_empty():
+		for corpse in corpses: corpse.age += delta
+		corpses = corpses.filter(func(c: Dictionary) -> bool: return c.age < CORPSE_TIME)
+		overlay.queue_redraw()
 
+# Knocked back, up, and down flat with crosses for eyes.
 func draw_overlay() -> void:
 	for corpse in corpses:
-		# Overbright, flung and flattened: the frame that sells the kill.
 		var t: float = corpse.age / CORPSE_TIME
-		var at: Vector2 = corpse.at + Vector2.from_angle(corpse.dir) * 46.0 * (1.0 - pow(1.0 - t, 2.0))
-		var half: float = corpse.size * 0.5
-		var squash := Vector2((1.0 + t * 0.7) * (-1.0 if corpse.flip else 1.0), 1.0 - t * 0.75)
-		overlay.draw_set_transform(at + Vector2(0, half * 0.6 * t), corpse.dir * 0.0 + signf(cos(corpse.dir)) * t * 0.5, squash)
-		overlay.draw_texture_rect(corpse.tex, Rect2(-half, -half, half * 2.0, half * 2.0), false, Color(1.5, 1.45, 1.6, 1.0 - t))
+		var fly := 1.0 - pow(1.0 - minf(1.0, t * 1.9), 2.0)
+		var at: Vector2 = corpse.at + Vector2.from_angle(corpse.dir) * Vector2(52.0, 30.0) * fly
+		var up := sin(minf(1.0, t * 1.9) * PI) * float(corpse.size) * 0.20
+		var flat := clampf((t - 0.42) / 0.22, 0.0, 1.0)
+		var gone := clampf((t - 0.82) / 0.18, 0.0, 1.0)
+		var size: float = corpse.size
+		var squash := Vector2((1.0 + flat * 0.55) * (-1.0 if corpse.flip else 1.0), 1.0 - flat * 0.78) * (1.0 - gone)
+		if gone >= 1.0: continue
+		overlay.draw_set_transform(at - Vector2(0, up), signf(cos(corpse.dir)) * sin(minf(1.0, t * 1.9) * PI) * 0.35, squash)
+		var box := Rect2(-size * 0.5, -size * 0.5 - size * ActorRig.ART_GROUND, size, size)
+		overlay.draw_texture_rect(corpse.tex, box, false, corpse.tint)
+		overlay.draw_texture_rect(dead_face, box, false)
 	overlay.draw_set_transform(Vector2.ZERO)
+
+func draw_bolts() -> void:
+	for wave in rings:
+		var t: float = wave.age / wave.life
+		var reach := lerpf(wave.from, wave.to, 1.0 - pow(1.0 - t, 2.2))
+		var line := minf(9.0, reach * 0.3) * (1.0 - t)
+		if line < 0.6: continue
+		bolt_node.draw_arc(wave.at, reach, 0.0, TAU, 56, INK, line + 6.0 * (1.0 - t * 0.5), true)
+		bolt_node.draw_arc(wave.at, reach, 0.0, TAU, 56, wave.colour, line, true)
 	for bolt in bolts:
-		var fade: float = 1.0 - bolt.age / BOLT_TIME
 		var rng := RandomNumberGenerator.new()
-		rng.seed = bolt.seed + int(bolt.age * 40.0)
+		# Redrawn a few times in its short life, each time differently.
+		rng.seed = bolt.seed + int(bolt.age * 22.0)
+		var thin: float = 1.0 - 0.6 * bolt.age / BOLT_TIME
+		var jag := PackedVector2Array()
 		var points: PackedVector2Array = bolt.points
 		for i in range(points.size() - 1):
-			var jag := PackedVector2Array([points[i]])
-			var steps := maxi(3, int(points[i].distance_to(points[i + 1]) / 22.0))
+			jag.append(points[i])
+			var steps := maxi(2, int(points[i].distance_to(points[i + 1]) / 34.0))
 			var side := (points[i + 1] - points[i]).orthogonal().normalized()
 			for k in range(1, steps):
-				jag.append(points[i].lerp(points[i + 1], float(k) / float(steps)) + side * rng.randf_range(-13, 13))
-			jag.append(points[i + 1])
-			var c: Color = bolt.colour
-			overlay.draw_polyline(jag, Color(c.r, c.g, c.b, 0.22 * fade), 12.0)
-			overlay.draw_polyline(jag, hot(c, 1.6, fade), 4.5)
-			overlay.draw_polyline(jag, Color(1.7, 1.8, 1.9, fade), 2.0)
+				jag.append(points[i].lerp(points[i + 1], float(k) / float(steps)) + side * rng.randf_range(7, 17) * (1.0 if k % 2 == 0 else -1.0))
+		jag.append(points[-1])
+		bolt_node.draw_polyline(jag, INK, 15.0 * thin, true)
+		bolt_node.draw_polyline(jag, Color("ffd94f"), 8.0 * thin, true)
+		bolt_node.draw_polyline(jag, Paint.WHITE, 3.0 * thin, true)

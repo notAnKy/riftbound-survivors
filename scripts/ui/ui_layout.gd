@@ -61,7 +61,15 @@ const LOBBY_CHIP_GAP := 10.0
 const LOBBY_CHIP_TOP := 684.0
 
 const GUN_CARD := Vector2(272, 214)
-const FACE_CARD := Vector2(116, 116)
+# Room for one slime to stand in.
+const FACE_CARD := Vector2(196, 300)
+const FACE_TOP := 150.0
+# How far the camera looks down when the camp is on screen.
+const CAMP_PAN := 250.0
+# Whoever is minding the stall, behind the counter.
+const KEEPER := Vector2(690, 598)
+const ROAD_CARD := Vector2(440, 470)
+const ROAD_TOP := 330.0
 
 var game: GameController
 
@@ -116,7 +124,7 @@ func slots_bottom() -> float:
 
 func slot_combine_rect(index: int) -> Rect2:
 	var rect := slot_rect(index)
-	return Rect2(rect.end.x - 96.0, rect.end.y - 36.0, 88.0, 28.0)
+	return Rect2(rect.end.x - 84.0, rect.end.y - 35.0, 76.0, 28.0)
 
 func button_top() -> float:
 	return COOP_BUTTON_TOP if game.coop else BUTTON_TOP
@@ -143,17 +151,20 @@ func armory_back_rect() -> Rect2:
 	return Rect2(60, 52, 180, 58)
 
 func character_panel_rect() -> Rect2:
-	return Rect2(300, 150, 1320, 380)
+	return Rect2(1296, 128, 576, 456)
 
 func face_rect(index: int) -> Rect2:
-	var panel := character_panel_rect()
-	return Rect2(Vector2(panel.position.x + 470.0 + float(index) * (FACE_CARD.x + 16.0), panel.end.y - FACE_CARD.y - 26.0), FACE_CARD)
+	return Rect2(Vector2(52.0 + float(index) * (FACE_CARD.x + 8.0), FACE_TOP), FACE_CARD)
+
+# Where that slime stands, in the stage's own space.
+static func hero_spot(index: int) -> Vector2:
+	return Vector2(52.0 + (float(index) + 0.5) * (FACE_CARD.x + 8.0) - 4.0, FACE_TOP + 158.0 + CAMP_PAN + (12.0 if index % 2 == 0 else -8.0))
 
 func gun_rect(index: int) -> Rect2:
-	return row_in(Rect2(Vector2.ZERO, SCREEN), index, GunCatalog.all().size(), GUN_CARD, 590.0, 20.0)
+	return row_in(Rect2(Vector2.ZERO, SCREEN), index, GunCatalog.all().size(), GUN_CARD, 648.0, 20.0)
 
 func danger_rect(index: int) -> Rect2:
-	return row_in(Rect2(Vector2.ZERO, SCREEN), index, Balance.DANGER_LEVELS, Vector2(92, 62), 878.0, 16.0)
+	return row_in(Rect2(Vector2.ZERO, SCREEN), index, Balance.DANGER_LEVELS, Vector2(92, 66), 912.0, 18.0)
 
 func controls_back_rect() -> Rect2:
 	var after := 196.0 + float(game.CONTROL_ROWS.size()) * 52.0 + 40.0
@@ -170,6 +181,10 @@ func settings_bar_rect(index: int) -> Rect2:
 func slider_ratio_at(index: int, point: Vector2) -> float:
 	var bar := settings_bar_rect(index)
 	return clampf((point.x - bar.position.x) / maxf(bar.size.x, 1.0), 0.0, 1.0)
+
+# The signs at a fork in the road.
+func road_rect(index: int) -> Rect2:
+	return row_in(Rect2(Vector2.ZERO, SCREEN), index, maxi(1, game.session.roads.size()), ROAD_CARD, ROAD_TOP, 44.0)
 
 func pause_row_rect(index: int) -> Rect2:
 	return Rect2(Vector2((SCREEN.x - ROW_SIZE.x) * 0.5, PAUSE_TOP + index * (ROW_SIZE.y + ROW_GAP)), ROW_SIZE)
@@ -242,6 +257,9 @@ func menu_action_at(point: Vector2) -> String:
 		if game.session.seat(0) == null: return ""
 		for i in range(game.session.seat(0).upgrades.size()):
 			if upgrade_rect(i, 0).has_point(point): return "upgrade_%d" % i
+	elif game.state == "fork":
+		for i in range(game.session.roads.size()):
+			if road_rect(i).has_point(point): return "road_%d" % i
 	elif game.state == "shop":
 		var board := game.session.seat(0).shop
 		for i in range(SHOP_CARDS):
@@ -284,14 +302,13 @@ func pad_button(verb: String) -> int:
 		"ready": return Gamepad.R1
 	return Gamepad.CROSS
 
-# A PlayStation face button is a shape, not a letter, and neither bundled font
-# has a glyph for one, so they are drawn. An Xbox pad puts its letter in the
+# A PlayStation face button is a shape, not a letter, and the font has no glyph
+# for one, so they are drawn. An Xbox pad puts its letter in the
 # same badge.
 func draw_pad_badge(centre: Vector2, glyph: String) -> void:
 	var tint := Gamepad.color(glyph)
-	draw_circle(centre, BADGE + 3.0, INK, true, -1.0, true)
-	draw_circle(centre, BADGE, RAISED, true, -1.0, true)
-	draw_arc(centre, BADGE - 1.0, 0.0, TAU, 28, tint, 2.0, true)
+	draw_circle(centre + Vector2(0, 2), BADGE + 4.0, INK, true, -1.0, true)
+	draw_circle(centre, BADGE, Color("4a3a48"), true, -1.0, true)
 	var r := BADGE * 0.46
 	match glyph:
 		"cross":
@@ -315,10 +332,8 @@ func draw_pad_badge(centre: Vector2, glyph: String) -> void:
 		_: text_centered(centre.x, centre.y + 6.0, glyph, 18 if glyph.length() < 2 else 13, tint)
 
 func draw_key_cap(rect: Rect2, key: String) -> void:
-	box(Rect2(rect.position - Vector2(3, 3), rect.size + Vector2(6, 9)), INK, INK, 0.0, 9.0)
-	box(Rect2(rect.position + Vector2(0, 3), rect.size), Color("8d80b3"), Color("8d80b3"), 0.0, 7.0)
-	box(rect, Color("ece6fb"), Color("ece6fb"), 0.0, 7.0)
-	text_centered(rect.get_center().x, rect.get_center().y + 6.0, key, 16, Color("2a1e45"))
+	Cut.lay(self, Cut.shape(rect, Cut.seed_of(rect), 1.6), WHITE, 4.0, 4.0)
+	text_centered(rect.get_center().x, rect.get_center().y + 6.0, key, 16, INK)
 
 func badge_width(key: String) -> float:
 	if on_pad(): return BADGE * 2.0
@@ -346,5 +361,5 @@ func draw_hint_row(centre_x: float, y: float, hints: Array, size: int = 18) -> v
 	for hint in hints:
 		var wide := badge_width(String(hint[1]))
 		draw_badge(Vector2(x + wide * 0.5, y), String(hint[0]), String(hint[1]))
-		inked(Vector2(x + wide + 11.0, y + size * 0.36), String(hint[2]), size, SOFT, 6)
+		inked(Vector2(x + wide + 11.0, y + size * 0.36), String(hint[2]), size, WHITE, 8)
 		x += hint_width(String(hint[1]), String(hint[2]), size) + HINT_GAP

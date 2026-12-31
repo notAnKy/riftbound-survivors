@@ -22,10 +22,7 @@ func settle(frames: int) -> void:
 func shoot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var image := get_root().get_texture().get_image()
-	# The viewport is HDR, so what comes back is linear light. Saved as it is,
-	# every picture looks as though somebody turned the lamp off.
 	image.convert(Image.FORMAT_RGB8)
-	image.linear_to_srgb()
 	var path := "%s/%s.png" % [out_dir, name]
 	var err := image.save_png(path)
 	print("%s -> %s" % [name, "ok" if err == OK else "ERR %d" % err])
@@ -128,7 +125,7 @@ func capture() -> void:
 	await settle(330)
 	await shoot("04_boss")
 
-	# Rift Nova mid-blast, with a crowd to throw.
+	# A stomp as it lands, with a crowd to throw.
 	s.player.position = Arena.BOUNDS.get_center()
 	s.round_phase = "cleanup"
 	for i in range(16):
@@ -137,7 +134,10 @@ func capture() -> void:
 	await settle(12)
 	s.nova_cooldown = 0.0
 	s.rift_nova()
-	await settle(13)
+	for i in range(120):
+		await process_frame
+		if s.get_node_or_null("NovaBlast") != null: break
+	await settle(6)
 	await shoot("07_nova")
 
 	# Damage numbers and an elite (the ringed one) under sustained fire.
@@ -165,6 +165,13 @@ func capture() -> void:
 	game.state = "shop"
 	await settle(70)
 	await shoot("05_shop")
+
+	# The signs before a wave with more than one way to it.
+	s.round_number = int(Balance.FORKS[1]) - 1
+	s.fork_ahead()
+	game.state = "fork"
+	await settle(70)
+	await shoot("20_fork")
 
 	# Victory, with a full run summary.
 	s.round_number = Balance.FINAL_WAVE

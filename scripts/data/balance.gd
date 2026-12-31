@@ -9,27 +9,21 @@ extends RefCounted
 const PACE := 1.28
 
 # Enemy health at round N is (BASE + PER_ROUND * N) * type multiplier * curve.
-const ENEMY_HP_BASE := 9.0
-# Raised with the spawn rate cut: the crowd is roughly half the size it was, so
-# each body in it has to be worth more. See SPAWN_INTERVAL for the whole trade.
-const ENEMY_HP_PER_ROUND := 6.2
-
-# The curve compounds, so small changes here matter far more by round 10 than
-# anything else in this file. 1.30 made round 10 enemies roughly 1700hp.
-const ROUND_INTENSITY := 1.16
-# And then it compounds more gently. Waves 1-10 were tuned by playing them and
-# are left exactly as they were; past that, 1.16 all the way to wave 20 is a
-# 16.8x multiplier on enemy health, which no build keeps pace with once the shop
-# is a real constraint. The second rate takes wave 20 to 9.0x instead.
-const ROUND_INTENSITY_LATE := 1.09
-const INTENSITY_SOFTENS_AT := 10
+#
+# Tuned by playing whole runs, start to finish. The old curve took a slime from
+# 15 health to 1200 while shop money grew a third as fast, so every run was
+# comfortable until it was suddenly over. This one takes it to about 430, which
+# a build that keeps merging can follow and a build that does not cannot.
+const ENEMY_HP_BASE := 8.0
+const ENEMY_HP_PER_ROUND := 5.5
+const ROUND_INTENSITY := 1.06
 
 # Faster and harder-hitting, for the same reason. A wave should be threatening
 # because the things in it are dangerous, not because there are hundreds.
-const ENEMY_SPEED_MIN := 70.0
-const ENEMY_SPEED_MAX := 106.0
+const ENEMY_SPEED_MIN := 82.0
+const ENEMY_SPEED_MAX := 120.0
 const ENEMY_SPEED_PER_ROUND := 5.4
-const ENEMY_DAMAGE_PER_ROUND := 2.2
+const ENEMY_DAMAGE_PER_ROUND := 1.6
 
 # A boss is priced as a very fat enemy rather than on its own curve. It used to
 # be BOSS_HP_BASE * (1 + 0.18 * round), which is *linear* while every regular
@@ -38,7 +32,7 @@ const ENEMY_DAMAGE_PER_ROUND := 2.2
 # it through enemy_hp means it can never fall behind the crowd again.
 const BOSS_HP_TYPE := 68.0
 # And it hits harder than the thing it is standing in a crowd of.
-const BOSS_DAMAGE := 1.7
+const BOSS_DAMAGE := 1.5
 const BOSS_SPEED_BASE := 72.0
 const BOSS_SPEED_PER_ROUND := 2.8
 
@@ -56,26 +50,18 @@ const XP_FIRST_LEVEL := 10
 const XP_GROWTH := 1.22
 const XP_FLAT := 3
 
-# Seconds between spawn batches, before the curve divides it down.
-const SPAWN_INTERVAL := 0.86
-# Its own, gentler curve. Riding on intensity() meant health and headcount both
-# compounded, so an opening busy enough to be fun became a wall by wave six.
-const SPAWN_GROWTH := 1.055
-# The floor binds from about wave 12 on, so it alone sets the late-game spawn
-# rate: at 0.16 with a batch of five that was 31 enemies a second and close to
-# two thousand in one wave, which is where the crowd ran away from any build
-# that was not merging weapons.
-# Play feedback at rounds 10-14: too many enemies, spawning too fast, to the
-# point of stuttering the machine -- and difficulty that arrives as a headcount
-# is not difficulty, it is noise. Roughly 2.5x fewer arrive now (wave 15 goes
-# from ~18 a second to ~7) and each one is faster, tougher and hits harder.
+# Seconds between arrivals, how fast that shortens, and where it stops. After
+# that the crowd grows by how many come at once, never by how often: difficulty
+# that arrives as a headcount is noise past a point.
+const SPAWN_INTERVAL := 0.54
+const SPAWN_GROWTH := 1.025
 const SPAWN_INTERVAL_MIN := 0.42
-# Rounds at which the spawner starts adding another enemy per batch. It
-# used to double up at round 4, which is exactly where the difficulty
-# complaint landed.
-const SPAWN_BATCH_EVERY := 6
-# And a ceiling on that, for the same reason as the interval floor.
-const SPAWN_BATCH_MAX := 4
+# How many arrive at once. A fraction is a chance of one more, so the crowd
+# thickens a little every wave. It used to be a whole number that doubled on
+# wave 6, and wave 6 is where every run ended.
+const SPAWN_CROWD_FROM := 2
+const SPAWN_CROWD_PER_ROUND := 0.13
+const SPAWN_CROWD_MAX := 3.0
 # A hard ceiling on live bodies. The spawner simply waits above it: the frame
 # cost is real, and a crowd already too big to fight is not made more
 # interesting by being bigger.
@@ -116,8 +102,8 @@ const SPAWN_GATE_SPREAD := 0.34
 
 # The spawner's shape, in one place: the report models a wave from these too,
 # and a second copy of the formula would drift from the real one.
-static func spawn_batch(round_number: int) -> int:
-	return mini(1 + int(round_number / SPAWN_BATCH_EVERY), SPAWN_BATCH_MAX)
+static func spawn_crowd(round_number: int) -> float:
+	return minf(1.0 + maxf(0.0, float(round_number - SPAWN_CROWD_FROM)) * SPAWN_CROWD_PER_ROUND, SPAWN_CROWD_MAX)
 
 static func spawn_interval(round_number: int, danger: int) -> float:
 	return maxf(SPAWN_INTERVAL_MIN, SPAWN_INTERVAL / pow(SPAWN_GROWTH, round_number - 1) * danger_spawn(danger))
@@ -157,18 +143,16 @@ const ARMOR_MIN_TAKEN := 0.45
 # Dodge was capped at 60%, which stacks multiplicatively with armor and regen
 # and was doing more than either.
 const DODGE_CAP := 30.0
+# After a hit nothing else lands for this long. Being surrounded used to be seven
+# bites on one frame, and a full bar gone before anybody could press a button.
+const MERCY := 0.26
 const LIFESTEAL_MAX_PER_HIT := 0.004
 
-# Between-wave healing is the opposite case, and is where the health economy
-# actually lives. Chip damage carries across waves, so without this a run is a
-# one-way ratchet: by wave 6 the player is fighting a harder wave on whatever
-# was left over from the last five, which is exactly the wall play-testing hit.
-# Once per wave, capped at max HP, it cannot be farmed the way a per-kill heal
-# can -- standing still through a wave earns nothing extra.
-const WAVE_CLEAR_HEAL := 0.10
-# A wave survived at a sliver pays a little more, so a bad wave is recoverable
-# without making a good one heal for nothing. Fraction of the missing bar.
-const WAVE_CLEAR_HEAL_MISSING := 0.04
+# Between-wave healing is the opposite case. Each wave ought to be its own
+# question, so most of what a bad one cost comes back: a flat share of the bar,
+# and then a share of whatever is still missing.
+const WAVE_CLEAR_HEAL := 0.20
+const WAVE_CLEAR_HEAL_MISSING := 0.50
 
 # Co-op. A downed survivor is revived at the start of the next round, at this
 # fraction of max HP -- going down has to cost something, or throwing yourself at
@@ -194,7 +178,7 @@ const COOP_SPAWN := 0.35
 # hundred items bought and twenty thousand materials still unspent: the shop had
 # no scarcity left at all, and a stat sheet with a hundred items on it makes
 # every other number meaningless. Compounding at the same rate reaches ~38x.
-const SHOP_INFLATION_PER_WAVE := 0.20
+const SHOP_INFLATION_PER_WAVE := 0.13
 # Each item already held makes the next one dearer. Wave inflation alone kept
 # prices level with income, so the count purchased per wave never fell and a run
 # still finished holding ninety of them. This is what makes an item a decision
@@ -265,9 +249,7 @@ static func elite_chance(round_number: int) -> float:
 	return minf(ELITE_CHANCE_BASE + float(round_number) * ELITE_CHANCE_PER_ROUND, ELITE_CHANCE_MAX)
 
 static func intensity(round_number: int) -> float:
-	if round_number <= INTENSITY_SOFTENS_AT:
-		return pow(ROUND_INTENSITY, round_number - 1)
-	return pow(ROUND_INTENSITY, INTENSITY_SOFTENS_AT - 1) * pow(ROUND_INTENSITY_LATE, round_number - INTENSITY_SOFTENS_AT)
+	return pow(ROUND_INTENSITY, round_number - 1)
 
 static func enemy_hp(round_number: int, type_multiplier: float) -> float:
 	var base := ENEMY_HP_BASE + ENEMY_HP_PER_ROUND * float(round_number)
@@ -284,3 +266,8 @@ static func boss_hp(round_number: int) -> float:
 
 static func next_level_xp(current: int) -> int:
 	return int(ceil(float(current) * XP_GROWTH)) + XP_FLAT
+
+# The waves that have a fork in the road in front of them, and what a "market
+# sale" road takes off the prices. Never a boss wave: that road is not optional.
+const FORKS := [3, 7, 9, 12, 14, 17, 19]
+const ROAD_SALE := 0.30

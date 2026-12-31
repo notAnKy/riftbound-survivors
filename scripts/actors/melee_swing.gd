@@ -1,56 +1,108 @@
 class_name MeleeSwing
 extends Node2D
 
-# Purely the visual. A melee weapon applies its damage the instant it swings,
-# so this never has to agree with the simulation about who was in the arc.
-const DURATION := 0.20
-const STEPS := 26
+# One swing of a sword or a hammer, from wind-up to follow-through.
+#
+# This is the swing, not a picture of one. The blade the player sees and the
+# blade that hurts are the same line: `turn_to` moves it, and whatever it passes
+# over between one tick and the next is what it hits. The weapon is drawn along
+# that line with its tip at `reach`, so nothing is hit that it does not touch.
 
-var angle := 0.0
+const STEPS := 14
+# The part of the swing before the blade starts to move, and after it stops.
+const WIND := 0.16
+const REST := 0.20
+
+var owner_seat: Survivor = null
+var weapon: Weapon = null
+var facing := 0.0
 var arc := 2.0
 var reach := 150.0
 var tint := Color.WHITE
+var span := 0.26
 var age := 0.0
+# Which way round it goes. Alternates, like an arm does.
 var side := 1.0
+var struck: Array[Node] = []
 
-func setup(facing: float, spread: float, distance: float, color: Color) -> void:
-	angle = facing
+func setup(who: Survivor, from: Weapon, angle: float, spread: float, distance: float, seconds: float, colour: Color, way: float) -> void:
+	owner_seat = who
+	weapon = from
+	facing = angle
 	arc = spread
 	reach = distance
-	tint = color
+	span = seconds
+	tint = colour
+	side = way
 
-func _process(delta: float) -> void:
+# How far round the blade is, 0..1, at a moment of the swing.
+static func sweep(t: float) -> float:
+	var k := clampf((t - WIND) / (1.0 - WIND - REST), 0.0, 1.0)
+	return k * k * (3.0 - 2.0 * k)
+
+func angle_at(moment: float) -> float:
+	return facing + (sweep(moment / span) - 0.5) * arc * side
+
+func angle_now() -> float:
+	return angle_at(age)
+
+func done() -> bool:
+	return age >= span
+
+# Moves the blade on and returns everything it went through on the way.
+func turn_to(delta: float, enemies: Array, from: Vector2) -> Array[Enemy]:
+	var before := sweep(age / span)
 	age += delta
+	var after := sweep(age / span)
+	position = from
 	queue_redraw()
-	if age >= DURATION: queue_free()
+	var hit: Array[Enemy] = []
+	if after <= before: return hit
+	for node in enemies:
+		var enemy := node as Enemy
+		if enemy == null or not enemy.alive or enemy in struck: continue
+		var offset := enemy.position - from
+		var far := offset.length()
+		if far > reach + enemy.radius: continue
+		# Where this body sits along the arc, and how much of the arc it fills.
+		var at := angle_difference(facing, offset.angle()) * side / arc + 0.5
+		var wide := (asin(clampf(enemy.radius / maxf(far, enemy.radius), 0.0, 1.0)) if far > enemy.radius else PI) / arc
+		if at + wide < before or at - wide > after: continue
+		struck.append(enemy)
+		hit.append(enemy)
+	return hit
 
-# A crescent: a leading edge sweeping round, thickest at the blade and tapering
-# to nothing behind it.
+# The mark the blade leaves in the air: a flat inked crescent with the tip of
+# the weapon at its front.
 func _draw() -> void:
-	var t := clampf(age / DURATION, 0.0, 1.0)
-	var lead := 1.0 - pow(1.0 - minf(1.0, t * 1.5), 3.0)
-	var trail := maxf(0.0, t * 1.5 - 0.5)
-	crescent(trail, lead, 0.52, 1.02, Color(tint.r * 1.2, tint.g * 1.2, tint.b * 1.2), 0.42)
-	crescent(trail + (lead - trail) * 0.25, lead, 0.74, 1.0, Color(tint.r * 1.9, tint.g * 1.9, tint.b * 1.9), 0.75)
-	crescent(trail + (lead - trail) * 0.5, lead, 0.88, 0.99, Color(2.2, 2.2, 2.2), 0.95)
+	var t := age / span
+	var lead := sweep(t)
+	var trail := sweep(t - 0.26)
+	if lead - trail > 0.02:
+		crescent(trail, lead, 5.0, Paint.INK)
+		crescent(trail + (lead - trail) * 0.06, lead, 0.0, Paint.WHITE)
+	draw_weapon(t)
 
-func crescent(from: float, to: float, inner: float, outer: float, colour: Color, alpha: float) -> void:
-	if to - from < 0.02: return
+# Out of the hand, round, and back.
+func draw_weapon(t: float) -> void:
+	var player := owner_seat.player
+	var home := WeaponRack.slot_offset(maxi(0, owner_seat.weapons.find(weapon)), owner_seat.weapons.size()) + Vector2(0, -player.rig.height() * 0.8)
+	var out := smoothstep(0.0, WIND, t) * (1.0 - smoothstep(1.0 - REST, 1.0, t))
+	var angle := angle_now()
+	var half := lerpf(WeaponRack.SIZE, clampf(reach * 0.34, WeaponRack.SIZE, 74.0), out)
+	var at := home.lerp(Vector2.from_angle(angle) * (reach - half * WeaponRack.TIP), out)
+	draw_set_transform(at, angle, Vector2(1.0, side))
+	Icons.weapon(self, weapon.id, Vector2.ZERO, half, tint)
+	draw_set_transform(Vector2.ZERO)
+
+func crescent(from: float, to: float, grow: float, colour: Color, bite: float = 0.0) -> void:
 	var points := PackedVector2Array()
-	var shades := PackedColorArray()
 	var back := PackedVector2Array()
-	var back_shades := PackedColorArray()
 	for i in range(STEPS + 1):
 		var k := float(i) / float(STEPS)
-		var a := angle + (lerpf(from, to, k) - 0.5) * arc * side
-		var thick := sin(k * PI * 0.5)
-		var shade := Color(colour.r, colour.g, colour.b, alpha * k * k)
-		points.append(Vector2.from_angle(a) * reach * outer)
-		shades.append(shade)
-		back.append(Vector2.from_angle(a) * reach * lerpf(outer - 0.01, inner, thick))
-		back_shades.append(Color(shade.r, shade.g, shade.b, shade.a * 0.2))
+		var out := Vector2.from_angle(facing + (lerpf(from, to, k) - 0.5) * arc * side)
+		points.append(out * (reach + grow))
+		back.append(out * (reach * (1.0 - 0.40 * sin(k * PI * 0.5) * (1.0 - bite)) - grow))
 	back.reverse()
-	back_shades.reverse()
 	points.append_array(back)
-	shades.append_array(back_shades)
-	draw_polygon(points, shades)
+	if Geometry2D.triangulate_polygon(points).size() > 0: draw_colored_polygon(points, colour)

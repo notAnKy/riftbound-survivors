@@ -6,7 +6,7 @@ extends Node2D
 
 # Screens whose rows can be clicked.
 const MOUSE_STATES := ["title", "armory", "shop", "settings", "settings_pause",
-	"paused", "level_up", "confirm_quit", "lobby", "controls"]
+	"paused", "level_up", "confirm_quit", "lobby", "controls", "fork"]
 # Settings rows that hold a value rather than a yes/no, so left and right
 # adjust them instead of activating them.
 const SLIDER_ROWS := ["sfx", "music"]
@@ -29,7 +29,7 @@ const MOUSE_WAKE := 2.0
 const LIST_STATES := ["title", "settings", "settings_pause", "paused", "confirm_quit"]
 # Screens laid out across the display instead. Left and right walk the row, and
 # up and down step between the groups the layout is already drawn in.
-const ROW_STATES := ["shop", "level_up"]
+const ROW_STATES := ["shop", "level_up", "fork"]
 
 @onready var session: GameSession = $GameSession
 @onready var audio: AudioSfx = $AudioSfx
@@ -179,7 +179,7 @@ func _ready() -> void:
 # Combat and the menus get their own track; the shop counts as a menu, which
 # is what makes leaving it feel like going back in.
 func music_for_state() -> String:
-	return "combat" if state in ["playing", "level_up", "paused", "confirm_quit"] else "menu"
+	return "combat" if state in ["playing", "level_up", "paused", "confirm_quit", "fork"] else "menu"
 
 func _process(delta: float) -> void:
 	audio.play_music(music_for_state())
@@ -210,10 +210,8 @@ func _process(delta: float) -> void:
 		slider_dirty = false
 		profile.save_profile()
 	ui.queue_redraw()
-	# Anything drawn over a live run pushes the world back and out of focus.
-	var over := state in ["paused", "confirm_quit", "settings_pause", "level_up", "shop", "game_over", "victory"]
-	post.blur_goal = 1.0 if over else 0.0
-	post.dim_goal = {"level_up": 0.35, "shop": 0.62, "game_over": 0.55, "victory": 0.45}.get(state, 0.45) if over else 0.0
+	# Anything drawn over a live run darkens the world behind it.
+	post.dim_goal = {"level_up": 0.42, "fork": 0.42, "paused": 0.5, "confirm_quit": 0.5, "settings_pause": 0.5, "game_over": 0.55, "victory": 0.4}.get(state, 0.0)
 	audio.muffle(state in ["paused", "confirm_quit", "settings_pause", "level_up"], delta)
 
 # --- menu navigation ---------------------------------------------------------
@@ -254,6 +252,8 @@ func menu_items(at_seat: int = 0) -> Array[String]:
 		"settings", "settings_pause": items.assign(["sfx", "music", "window", "resolution", "quality", "fps", "showfps", "rift", "controls", "back"])
 		"paused": items.assign(["resume", "settings", "menu"])
 		"confirm_quit": items.assign(["quit_run", "keep_playing"])
+		"fork":
+			for i in range(session.roads.size()): items.append("road_%d" % i)
 		"level_up":
 			if session == null: return items
 			if session.seat(at_seat) == null: return items
@@ -448,7 +448,7 @@ func start_run(two_player: bool = false) -> void:
 	coop = two_player
 	if not profile.is_gun_unlocked(selected_gun):
 		if not profile.unlock_gun(selected_gun, int(GunCatalog.get_gun(selected_gun).cost)):
-			ui.toast("Not enough coins for %s" % String(GunCatalog.get_gun(selected_gun).name))
+			ui.toast("Not enough gems for %s" % String(GunCatalog.get_gun(selected_gun).name))
 			return
 	# Characters are earned now, not bought, so this refuses rather than silently
 	# starting a run as somebody the player has not unlocked.
@@ -507,6 +507,15 @@ func open_controls() -> void:
 # the shop mid-purchase. The button reads READY for whoever has already pressed.
 func leave_shop(at_seat: int = 0) -> void:
 	if not session.mark_ready(at_seat): return
+	if session.fork_ahead():
+		state = "fork"
+		return
+	session.begin_round()
+	state = "playing"
+
+# Either player can call it; they are walking down it together.
+func take_road(index: int) -> void:
+	session.take_road(index)
 	session.begin_round()
 	state = "playing"
 
@@ -532,13 +541,16 @@ func handle_menu_action(action: String, at_seat: int = 0) -> void:
 	if action.begins_with("face_"):
 		var pick := int(action.trim_prefix("face_"))
 		if profile.is_character_unlocked(pick): selected_character = pick
-		else: ui.toast("Not unlocked yet")
+		else: ui.toast("Still asleep")
 		return
 	if action.begins_with("danger_"):
 		set_danger(int(action.trim_prefix("danger_")))
 		return
 	if action.begins_with("pick_"):
 		lobby.set_selection(at_seat, int(action.trim_prefix("pick_")))
+		return
+	if action.begins_with("road_"):
+		take_road(int(action.trim_prefix("road_")))
 		return
 	if action.begins_with("upgrade_"):
 		choose_upgrade(int(action.trim_prefix("upgrade_")), at_seat)
@@ -644,7 +656,6 @@ func apply_display() -> void:
 	session.shake_scale = DisplaySettings.shake_scale(quality)
 	Arena.prop_budget = DisplaySettings.prop_count(quality)
 	session.fx.amount = DisplaySettings.fx_amount(quality)
-	post.set_quality(quality)
 	session.arena.set_biome(maxi(0, session.arena.biome))
 
 func slider_value(action: String) -> float:
@@ -745,11 +756,11 @@ const CONTROL_ROWS := [
 	{"label": "Back, cancel", "verb": "back", "key": "Esc"},
 	{"label": "Pause the run", "verb": "pause", "key": "Esc"},
 	{"label": "Dash", "verb": "alt", "key": "Shift  /  Space"},
-	{"label": "Rift nova", "verb": "special", "key": "E"},
-	{"label": "Pin an offer (shop)", "verb": "alt", "key": "L"},
-	{"label": "Reroll the shop", "verb": "special", "key": "R"},
-	{"label": "Leave the shop", "verb": "ready", "key": "Space"},
-	{"label": "Buy slot 1-4 (shop)", "verb": "", "key": "1  2  3  4", "pad": "—"},
+	{"label": "Stomp", "verb": "special", "key": "E"},
+	{"label": "Keep an offer (market)", "verb": "alt", "key": "L"},
+	{"label": "New stock (market)", "verb": "special", "key": "R"},
+	{"label": "Leave the market", "verb": "ready", "key": "Space"},
+	{"label": "Buy 1-4 (market)", "verb": "", "key": "1  2  3  4", "pad": "—"},
 	{"label": "Fullscreen", "verb": "", "key": "F11  /  Alt+Enter", "pad": "—"},
 ]
 
@@ -910,7 +921,7 @@ func handle_verb(verb: String, at_seat: int = 0) -> bool:
 				return true
 			# The shop and the level-up screen are each a decision the player
 			# has to actually make. There is nowhere to back out to.
-			"shop", "level_up":
+			"shop", "level_up", "fork":
 				return true
 	if verb == "confirm":
 		match state:

@@ -12,12 +12,12 @@ static func all() -> Array[Dictionary]:
 
 static func _definitions() -> Array[Dictionary]:
 	return [
-		{"name": "PLASMA BLASTER", "description": "Fast energy bolts", "cost":0, "weapon":"pistol", "color": Color("62e8ff")},
-		{"name": "RUNE WAND", "description": "Piercing arcane bolts", "cost":25, "weapon":"wand", "color": Color("bf8cff")},
-		{"name": "VOID SHOTGUN", "description": "Wide close-range blast", "cost":50, "weapon":"shotgun", "color": Color("ffcc70")},
-		{"name": "RIFT BLADE", "description": "Get close, stay close", "cost":70, "weapon":"blade", "color": Color("ff6d8d")},
-		{"name": "TESLA COIL", "description": "Lightning that leaps", "cost":110, "weapon":"tesla", "color": Color("8fd0ff")},
-		{"name": "RIFT LAUNCHER", "description": "Slow, loud, enormous", "cost":160, "weapon":"launcher", "color": Color("ff9d5c")},
+		{"name": "POPGUN", "description": "Good at everything, a bit", "cost":0, "weapon":"pistol", "color": Color("e0a765")},
+		{"name": "STAR WAND", "description": "Goes through three at once", "cost":25, "weapon":"wand", "color": Color("f7c545")},
+		{"name": "SHOTGUN", "description": "Wait until they are close", "cost":50, "weapon":"shotgun", "color": Color("f0913a")},
+		{"name": "SWORD", "description": "Get close, stay close", "cost":70, "weapon":"blade", "color": Color("d9e2f2")},
+		{"name": "STORM JAR", "description": "Lightning that hops about", "cost":110, "weapon":"tesla", "color": Color("8fd3ee")},
+		{"name": "FIREWORKS", "description": "Slow, loud, enormous", "cost":160, "weapon":"launcher", "color": Color("5a9fd8")},
 	]
 
 static func get_gun(index: int) -> Dictionary:

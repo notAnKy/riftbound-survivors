@@ -56,7 +56,7 @@ func fresh(danger: int, seed_value: int) -> Node:
 # Straight out of the spawner: batch size, interval and wave length all come
 # from Balance, so this tracks any tuning change automatically.
 func wave_enemies(round_number: int, danger: int, duration: float) -> int:
-	return int(duration / Balance.spawn_interval(round_number, danger)) * Balance.spawn_batch(round_number)
+	return int(duration / Balance.spawn_interval(round_number, danger) * Balance.spawn_crowd(round_number))
 
 func average_enemy_hp(round_number: int, danger: int) -> float:
 	var options := EnemyCatalog.available(round_number)
