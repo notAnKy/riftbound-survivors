@@ -5,6 +5,9 @@ hand-drawn wave-survival shooter about small, scarred, very angry slimes, built 
 You only move — your weapons fire themselves. Everything else is decided at the
 market stall between waves, and at the forks in the road.
 
+**[Visit the website](https://riftbound-web-iota.vercel.app/)** or
+**[download it for Windows](https://github.com/notAnKy/riftbound-survivors/releases/latest)**. It is free.
+
 ![Combat](docs/screenshots/combat.png)
 
 ---
@@ -147,14 +150,15 @@ dropping it actually helps a machine that is struggling.
 
 ## Playing it
 
-**Download:** grab the latest release, unzip, run `RiftboundSurvivors.exe`.
+**Download:** grab the [latest release](https://github.com/notAnKy/riftbound-survivors/releases/latest),
+unzip, run `RiftboundSurvivors.exe`.
 Windows may show a SmartScreen warning because the build is not code-signed —
 click *More info* → *Run anyway*.
 
 **From source:**
 
 ```bash
-git clone https://github.com/<you>/riftbound-survivors.git
+git clone https://github.com/notAnKy/riftbound-survivors.git
 cd riftbound-survivors
 godot project.godot          # or open project.godot in the Godot editor
 ```

@@ -19,6 +19,7 @@ licence obligation, no attribution owed, nothing to keep track of.
 | Slimes, enemies, bosses (body and face) | `tests/draw_actors.gd` |
 | Trees, rocks, grass, everything that grows | `tests/draw_world.gd` |
 | Weapon, item and HUD icons, particle atlas | `tests/draw_icons.gd` |
+| The game's own icon | `tests/art/make_icon.py` |
 | Lettering: `Slimehand.ttf`, `Slimehand-Marker.ttf` | `tests/art/make_font.py` |
 | Ground, screen effects | `shaders/` |
 | Fighting music: `combat.mp3`, `boss.mp3` | `tests/art/make_music.py` |
