@@ -83,7 +83,10 @@ func format(stat: String) -> String:
 # Diminishing returns, so stacking armor approaches but never reaches immunity.
 # 30 armor halves incoming damage; doubling it again only gets to two thirds.
 func damage_taken(amount: float) -> float:
-	var armor := maxf(get_stat("armor"), 0.0)
+	var armor := get_stat("armor")
+	# Below nothing it works backwards, or an item that costs armor would be free
+	# to anybody who had none.
+	if armor < 0.0: return amount * (1.0 - armor / Balance.ARMOR_SOFTNESS)
 	var taken := 1.0 - armor / (armor + Balance.ARMOR_SOFTNESS)
 	# Floored, so armor can never be the whole answer on its own. It used to
 	# stack multiplicatively with dodge and regen into total immunity.

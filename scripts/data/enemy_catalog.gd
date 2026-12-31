@@ -75,7 +75,8 @@ static func get_enemy(id: String) -> Dictionary:
 	return _by_id.get(id, _cache[0])
 
 # One per five waves, each with its own list of attacks, so no two boss fights in
-# a run are the same fight.
+# a run are the same fight. `rage` is what it adds at two thirds of its health and
+# again at one third.
 static func bosses() -> Array[Dictionary]:
 	if _bosses.is_empty(): _bosses = _boss_definitions()
 	return _bosses
@@ -84,20 +85,20 @@ static func _boss_definitions() -> Array[Dictionary]:
 	return [
 		{"id":"riftlord", "name":"THE ROT KING", "title":"He ate the last king", "texture":"e_riftlord", "behaviour":"boss",
 			"hp":1.0, "speed":1.0, "radius":66.0, "damage":18.0, "weight":0.12,
-			"cooldown":1.1, "material":25, "goo":Color("7fae3a"), "unlock_round":5,
-			"patterns":["cross", "star", "slam"]},
+			"cooldown":1.1, "material":45, "goo":Color("7fae3a"), "unlock_round":5,
+			"patterns":["leap", "star", "slam"], "rage":[["quake", "summon"], ["rush", "cross"]]},
 		{"id":"voidcaller", "name":"THE BONE WITCH", "title":"She is saving a place for your skull", "texture":"e_voidcaller", "behaviour":"shooter",
-			"hp":1.0, "speed":1.15, "radius":60.0, "damage":19.0, "weight":0.12,
-			"cooldown":1.3, "material":25, "goo":Color("a12a2c"), "unlock_round":10,
-			"range":330.0, "bullet_speed":360.0, "patterns":["spiral", "rain", "star"]},
+			"hp":1.0, "speed":1.15, "radius":60.0, "damage":17.0, "weight":0.12,
+			"cooldown":1.3, "material":60, "goo":Color("a12a2c"), "unlock_round":10,
+			"range":330.0, "bullet_speed":360.0, "patterns":["spiral", "rain", "star"], "rage":[["cage", "summon"], ["whirl", "leap"]], "brood":"runner"},
 		{"id":"hollowking", "name":"THE FROZEN TYRANT", "title":"Dead a thousand years. Still angry", "texture":"e_hollowking", "behaviour":"boss",
 			"hp":1.0, "speed":1.05, "radius":70.0, "damage":24.0, "weight":0.08,
-			"cooldown":1.1, "material":32, "goo":Color("6fb4dc"), "unlock_round":15,
-			"patterns":["slam", "aimed", "ring", "rain"]},
+			"cooldown":1.1, "material":80, "goo":Color("6fb4dc"), "unlock_round":15,
+			"patterns":["slam", "aimed", "rush", "ring"], "rage":[["quake", "rain"], ["wall", "leap"]]},
 		{"id":"riftmother", "name":"MOTHER OF THE PIT", "title":"Every one of them was hers", "texture":"e_riftmother", "behaviour":"boss",
 			"hp":1.0, "speed":0.9, "radius":76.0, "damage":24.0, "weight":0.05,
-			"cooldown":1.1, "material":45, "goo":Color("ee5a22"), "unlock_round":20,
-			"patterns":["summon", "spiral", "ring", "rain", "slam"], "brood":"runner"},
+			"cooldown":1.1, "material":120, "goo":Color("ee5a22"), "unlock_round":20,
+			"patterns":["summon", "spiral", "leap", "ring"], "rage":[["rush", "rain", "quake"], ["whirl", "cage", "wall"]], "brood":"runner"},
 	]
 
 static func boss(round_number: int = 5) -> Dictionary:

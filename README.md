@@ -24,7 +24,7 @@ tougher enemies, richer drops.
 | | |
 | --- | --- |
 | **Weapons** | 15 in 5 classes, 4 tiers each: guns, a sword, a war hammer, a spike ball on a chain, a wasp nest, a jar of lightning, a bazooka, a flamethrower and a boomerang |
-| **Items** | 31 — 25 flat stat items, 6 that scale off the rest of your build |
+| **Items** | 31, and most of them take something back: more damage for less health, more armor for less speed. 6 of them scale off the rest of your build |
 | **Heroes** | 6 slimes, several restricting what weapons you can hold |
 | **Enemies** | 11 types + 4 bosses, unlocking a few waves at a time |
 | **Level-up rewards** | 18, four offered at a time |
@@ -66,9 +66,13 @@ crossbow. Which road is the good idea depends on what you have built.
 
 ![Boss fight](docs/screenshots/boss.png)
 
-Every fifth wave, and each of the four is its own fight. They cycle through
-volleys, spirals, slams and summons, and everything that can hurt you is drawn
-on the ground or wound up before it lands.
+Every fifth wave, and each of the four is its own fight. They leap on you, rush
+you, split the ground open, cage you in and march walls of shots across the
+arena, and everything that can hurt you is drawn on the ground or wound up
+before it lands.
+
+Each one loses its temper twice on the way down. It gets faster, stops waiting
+between attacks and starts doing things it had not shown you yet.
 
 ---
 
@@ -170,7 +174,7 @@ Built with **Godot 4.7**. No plugins, no external dependencies.
 ## For developers
 
 ```bash
-# the integration suite — 476 assertions against the real game
+# the integration suite — 511 assertions against the real game
 godot --headless --path . --script res://tests/integration_test.gd
 
 # or one slice of it, to run several side by side

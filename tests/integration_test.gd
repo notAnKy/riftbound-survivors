@@ -4,7 +4,7 @@ extends SceneTree
 # Run: godot --headless --script res://tests/integration_test.gd
 
 var failures := 0
-const EXPECTED_CHECKS := 476
+const EXPECTED_CHECKS := 511
 var checks := 0
 
 func _initialize() -> void:
@@ -126,6 +126,11 @@ const TESTS := [
 	"test_boss_voidcaller",
 	"test_boss_hollow_king",
 	"test_boss_riftmother",
+	"test_boss_rages",
+	"test_every_boss_attack",
+	"test_nobody_is_immortal",
+	"test_items_cost_something",
+	"test_coins_thin_out",
 	"test_lobby_backs_out",
 	"test_armory_faces",
 	"test_every_screen_draws",
@@ -343,7 +348,7 @@ func test_balance_curve() -> void:
 	check("a boss outweighs its wave's brute throughout (%s)" % ("ok" if outweighs else worst), outweighs)
 	# And is still killable: a fight, not a wall.
 	check("boss at round 5 is a fight, not a wall (%.0f hp)" % Balance.boss_hp(5),
-		Balance.boss_hp(5) > 2500.0 and Balance.boss_hp(5) < 8000.0)
+		Balance.boss_hp(5) > 6000.0 and Balance.boss_hp(5) < 16000.0)
 	check("and it hits harder than the crowd it arrives with (%.0fx)" % Balance.BOSS_DAMAGE,
 		Balance.BOSS_DAMAGE > 1.0)
 	var need := Balance.XP_FIRST_LEVEL
@@ -380,7 +385,7 @@ func test_shop_buying() -> void:
 	var before: float = s.stats.get_stat("damage")
 	check("an affordable offer can be bought", s.buy(0))
 	check("materials are spent (%d left)" % s.materials, s.materials == 0)
-	check("the item stat lands on the sheet (%.0f -> %.0f)" % [before, s.stats.get_stat("damage")], is_equal_approx(s.stats.get_stat("damage"), before + 8.0))
+	check("the item stat lands on the sheet (%.0f -> %.0f)" % [before, s.stats.get_stat("damage")], is_equal_approx(s.stats.get_stat("damage"), before + float(ItemCatalog.get_item("focus_lens").stats.damage)))
 	check("the slot is emptied", s.shop.offers[0].is_empty())
 
 	# A sold card must leave the cursor's list. It did not, so walking the shop
@@ -1110,12 +1115,16 @@ func test_healing_is_scarce() -> void:
 		s.on_enemy_died(s.player.position + Vector2(700, 0), 1, false)
 	var trickle: float = s.player.hp - before
 	check("a hundred kills heal only a trickle (%.0f hp)" % trickle, trickle > 0.0 and trickle < 20.0)
-	s.stats.add("lifesteal", 50.0)
+	s.stats.add("lifesteal", 100.0)
 	s.player.hp = 10.0
 	s.on_damage_dealt(100000.0)
 	var leeched: float = s.player.hp - 10.0
-	var ceiling: float = s.player.max_hp * Balance.LIFESTEAL_MAX_PER_HIT
-	check("one huge hit cannot refill the bar (%.1f of %.1f allowed)" % [leeched, ceiling], leeched <= ceiling + 0.01)
+	check("a hit can win back a point, however huge it was (%.1f)" % leeched, is_equal_approx(leeched, Balance.LIFESTEAL_HEAL))
+	for i in range(500): s.on_damage_dealt(50.0)
+	check("and five hundred more at once win back nothing (%.1f)" % (s.player.hp - 10.0), is_equal_approx(s.player.hp - 10.0, leeched))
+	s.me.leech_wait = 0.0
+	s.on_damage_dealt(1.0)
+	check("until a moment has passed", s.player.hp - 10.0 > leeched)
 	check("bandages are rare (%.0f%% of kills)" % (Balance.HEALTH_DROP_CHANCE * 100.0), Balance.HEALTH_DROP_CHANCE <= 0.03)
 	game.free()
 
@@ -2646,6 +2655,156 @@ func boss_fight(wave: int) -> void:
 	Engine.time_scale = 1.0
 	check("%s uses more than one attack (%s)" % [EnemyCatalog.boss(wave).name, ", ".join(seen.keys())], seen.size() >= 2)
 	check("and they put something in the air (%d)" % threats, threats > 0)
+	game.free()
+
+# Two thirds, one third: it changes, once each, and never backwards.
+func test_boss_rages() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.spawn_timer = 9999.0
+	s.round_number = 5
+	var boss = s.spawn_enemy(EnemyCatalog.boss(5), s.player.position + Vector2(420, 0), true)
+	var pace: float = boss.speed
+	var knew: int = boss.repertoire().size()
+	boss.take_damage(boss.max_hp * 0.2)
+	check("a boss keeps its temper at first (%d)" % boss.phase, boss.phase == 0)
+	boss.take_damage(boss.max_hp * 0.2)
+	check("and loses it at two thirds (%d)" % boss.phase, boss.phase == 1)
+	check("which teaches it something (%d -> %d attacks)" % [knew, boss.repertoire().size()], boss.repertoire().size() > knew)
+	check("and hurries it up", boss.speed > pace)
+	check("and is announced (%s)" % s.banner, s.banner == "ENRAGED")
+	await step(2)
+	var bandages := 0
+	for drop in s.pickups.get_children():
+		if drop.kind == Pickup.KIND_HEALTH: bandages += 1
+	check("and knocks some bandages loose (%d)" % bandages, bandages == Balance.BOSS_RAGE_BANDAGES)
+	boss.take_damage(boss.max_hp * 0.3)
+	check("and again at one third (%d)" % boss.phase, boss.phase == 2)
+	boss.take_damage(boss.max_hp * 0.1)
+	check("and that is as angry as it gets (%d)" % boss.phase, boss.phase == 2 and boss.alive)
+	boss.take_damage(boss.max_hp)
+	check("it still dies", not boss.alive)
+	game.free()
+
+# Every attack any boss knows, at its angriest: each has to threaten something or
+# go somewhere, stay in the arena and leave the boss able to do the next one.
+func test_every_boss_attack() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.spawn_timer = 9999.0
+	s.round_number = 15
+	s.stats.set_stat("max_hp", 1000000.0)
+	s.player.hp = 1000000.0
+	var all := {}
+	for def in EnemyCatalog.bosses():
+		for id in def.patterns: all[id] = true
+		for set_of in def.rage:
+			for id in set_of: all[id] = true
+	var boss = s.spawn_enemy(EnemyCatalog.boss(15), s.player.position + Vector2(420, 0), true)
+	boss.max_hp = 1.0e9
+	boss.hp = 1.0e9
+	boss.phase = 2
+	Engine.physics_ticks_per_second = 240
+	for id in all:
+		for shot in s.shots.get_children(): shot.queue_free()
+		s.pending_blasts.clear()
+		s.pending_spawns.clear()
+		boss.queue.clear()
+		boss.volley_timer = 9999.0
+		boss.position = s.player.position + Vector2(420, 0)
+		var from: Vector2 = boss.position
+		boss.wind(id)
+		var threats := 0
+		var moved := 0.0
+		var inside := true
+		var settled := false
+		for i in range(60 * 8):
+			if Engine.time_scale >= 1.0: Engine.time_scale = 4.0
+			await physics_frame
+			threats = maxi(threats, s.shots.get_child_count() + s.pending_blasts.size() + s.pending_spawns.size())
+			moved = maxf(moved, boss.position.distance_to(from))
+			if not Arena.BOUNDS.has_point(boss.position): inside = false
+			if boss.windup <= 0.0 and boss.queue.is_empty() and boss.rush_time <= 0.0 and boss.leap_time <= 0.0:
+				settled = true
+				break
+		check("%s does something and finishes (%d in the air, moved %.0f)" % [id, threats, moved],
+			settled and inside and (threats > 0 or moved > 300.0))
+	Engine.physics_ticks_per_second = 60
+	Engine.time_scale = 1.0
+	check("and it can walk again afterwards (%s)" % boss.charge_state, boss.charge_state == "ready" and is_zero_approx(boss.rig.lift))
+	game.free()
+
+# Straight from a playtest: this exact rack and these exact items stood still
+# through the whole of wave 11 without dropping below 85% health.
+func test_nobody_is_immortal() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.weapons.clear()
+	for kit in [["seeker", 2], ["pistol", 3], ["smg", 2], ["smg", 4], ["disc", 4]]: s.weapons.append(Weapon.new(kit[0], kit[1]))
+	for id in ["focus_lens", "hair_trigger", "hair_trigger", "hair_trigger", "lone_wolf", "leech_rune", "leech_rune",
+			"honed_edge", "honed_edge", "honed_edge", "arsenal_link", "impact_core", "impact_core", "ember_heart", "ember_heart",
+			"repair_field", "repair_field", "repair_field", "coil_spring", "salvage_rig", "bulwark", "glass_heart", "glass_heart",
+			"quartermaster", "quartermaster", "magnet_core", "scrap_plate"]: s.add_item(id)
+	for title in ["HEAVY HANDS", "HEAVY HANDS", "QUICK HANDS", "QUICK HANDS", "SECOND HELPING", "SECOND HELPING", "SECOND HELPING",
+			"THICK SKIN", "THICK SKIN", "WEAK SPOTS", "STITCHES", "LAST ONE STANDING"]:
+		for reward in UpgradeCatalog.pool():
+			if reward.title != title: continue
+			for key in reward.stats: s.me.upgrade_totals[key] = float(s.me.upgrade_totals.get(key, 0.0)) + float(reward.stats[key])
+	s.rebuild_stats(true)
+	s.player.hp = s.player.max_hp
+	s.rng.seed = 5
+	s.round_number = 10
+	s.begin_round()
+	Engine.physics_ticks_per_second = 360
+	Engine.max_physics_steps_per_frame = 40
+	var began: float = s.run_time
+	while s.run_time - began < 55.0:
+		if Engine.time_scale >= 1.0: Engine.time_scale = 6.0
+		await physics_frame
+		if game.state == "level_up": game.choose_upgrade(0)
+		elif game.state != "playing": break
+	Engine.physics_ticks_per_second = 60
+	Engine.max_physics_steps_per_frame = 8
+	Engine.time_scale = 1.0
+	check("a good build standing still in wave 11 dies (%s after %.0fs)" % [game.state, s.run_time - began], game.state == "game_over")
+	game.free()
+
+func test_items_cost_something() -> void:
+	var priced := 0
+	for def in ItemCatalog.all():
+		for stat in def.stats:
+			if float(def.stats[stat]) < 0.0:
+				priced += 1
+				break
+	check("well over half the items take something back (%d of %d)" % [priced, ItemCatalog.all().size()],
+		float(priced) > float(ItemCatalog.all().size()) * 0.55)
+	check("but not all of them", priced < ItemCatalog.all().size())
+	var bare := Stats.new()
+	bare.add("armor", -4.0)
+	check("armor below nothing hurts (%.1f)" % bare.damage_taken(100.0), bare.damage_taken(100.0) > 100.0)
+	check("small amounts are not rounded away (%s)" % ItemCatalog.describe(ItemCatalog.get_item("field_medic")),
+		ItemCatalog.describe(ItemCatalog.get_item("field_medic")).contains("0.04"))
+	var shop := Shop.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3
+	var top := {1: 1, 4: 1, 8: 1, 12: 1}
+	for wave in top:
+		for i in range(400): top[wave] = maxi(top[wave], shop.roll_tier(rng, wave, 200.0))
+	check("the best weapons are not sold early (%s)" % [top], top[1] == 1 and top[4] == 2 and top[8] == 3 and top[12] == 4)
+
+func test_coins_thin_out() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	check("the first waves pay in full", is_equal_approx(Balance.coin_rate(1), 1.0) and is_equal_approx(Balance.coin_rate(2), 1.0))
+	check("and it thins from there (%.2f at 10, %.2f at 20)" % [Balance.coin_rate(10), Balance.coin_rate(20)],
+		Balance.coin_rate(10) < 0.75 and Balance.coin_rate(20) >= Balance.COIN_MIN)
+	s.round_number = 10
+	var paid := 0
+	for i in range(4000): paid += s.coins_for(1)
+	check("a fraction of a coin is a chance of one (%d of 4000)" % paid, absf(float(paid) / 4000.0 - Balance.coin_rate(10)) < 0.05)
 	game.free()
 
 func test_lobby_backs_out() -> void:

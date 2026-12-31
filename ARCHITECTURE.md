@@ -172,11 +172,16 @@ flies in, and only after that does the shop open.
 
 **Healing must not scale with the kill count.** It did, and the kill count
 explodes: by round 7 the passive drip out-healed a whole crowd, so standing
-still was the strongest play. All three sources are now scarce (a 2% bandage
-roll, a trickle every 65 kills), and **lifesteal is capped per hit** at a
-fraction of max HP — a piercing weapon reports one hit per enemy and a crit
-multiplies the amount, so an uncapped percentage refilled the bar from a
-single shot into a crowd.
+still was the strongest play. All three sources are now scarce (a 1.5% bandage
+roll, a trickle every 65 kills), and **lifesteal is a chance, not a share**: each
+hit may win back one point, and then nothing for `LIFESTEAL_WAIT`. As a share of
+the damage it paid out on every hit, and a rack of fast guns lands thirty a
+second. `test_nobody_is_immortal` replays the build that stood still through
+wave 11 because of it.
+
+**Coins thin out as the waves go on** (`Balance.coin_rate`). Kills grow far faster
+than prices do, and coins are the level track as well, so this one number holds
+back the shop and the level-ups together.
 
 **Shop prices climb per wave** (`SHOP_INFLATION_PER_WAVE`). Material income
 grows much faster than a shallow curve, so without this the shop stops
@@ -223,7 +228,7 @@ heart of a build if a second copy turns up once in fifteen.
 
 ### Item synergies
 
-An item may carry a `per` block -- `+5% damage per weapon held`, `+13% damage
+An item may carry a `per` block -- `+3% damage per weapon held`, `+10% damage
 per empty slot`. Because the count changes whenever the inventory does, **the
 stat sheet is rebuilt from scratch** in `rebuild_stats()` rather than added to
 once at purchase: character base, then accumulated level-up grants

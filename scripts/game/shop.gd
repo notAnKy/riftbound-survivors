@@ -40,7 +40,7 @@ var locked: Array = [false, false, false, false]
 # Compounding, so prices keep pace with an income that grows with the enemy
 # count rather than with the wave number.
 static func price_scale(round_number: int) -> float:
-	return pow(1.0 + Balance.SHOP_INFLATION_PER_WAVE, float(round_number))
+	return Balance.shop_inflation(round_number)
 
 # The reroll has to climb with everything else, or it is free by the midgame and
 # the board can simply be spun until it says yes.
@@ -152,6 +152,6 @@ func weapon_offer(def: Dictionary, tier: int, inflation: float) -> Dictionary:
 func roll_tier(rng: RandomNumberGenerator, round_number: int, luck: float) -> int:
 	var chance: float = 0.05 + float(round_number) * 0.035 + luck / 400.0
 	var tier := 1
-	while tier < WeaponCatalog.MAX_TIER and rng.randf() < chance:
+	while tier < WeaponCatalog.MAX_TIER and round_number >= int(Balance.TIER_FROM[tier]) and rng.randf() < chance:
 		tier += 1
 	return tier

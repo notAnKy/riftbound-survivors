@@ -137,9 +137,9 @@ func draw_tally(s: GameSession) -> void:
 func draw_boss_bar(boss: Enemy) -> void:
 	var bar := Rect2(SCREEN.x * 0.5 - 440.0, SCREEN.y - 58.0, 880.0, 26.0)
 	var ratio := clampf(boss.hp / maxf(boss.max_hp, 1.0), 0.0, 1.0)
-	var rage := boss.hp < boss.max_hp * 0.5
-	meter(bar, ratio, Paint.RED.lerp(Paint.ORANGE, pulse(8.0) if rage else 0.0), ghost("boss"))
-	for i in range(1, 4): draw_line(bar.position + Vector2(bar.size.x * 0.25 * i, 0), bar.position + Vector2(bar.size.x * 0.25 * i + 2.0, bar.size.y), INK, 4.0)
+	meter(bar, ratio, Paint.RED.lerp(Paint.ORANGE, pulse(5.0 + 4.0 * float(boss.phase)) if boss.phase > 0 else 0.0), ghost("boss"))
+	# A notch where each rage starts, so it can be seen coming.
+	for at in Balance.BOSS_RAGE_AT: draw_line(bar.position + Vector2(bar.size.x * float(at), 0), bar.position + Vector2(bar.size.x * float(at) + 2.0, bar.size.y), INK, 6.0)
 	Icons.hud(self, "skull", Vector2(bar.position.x - 10.0, bar.get_center().y), 34.0)
 	var name := String(boss.definition.get("name", "BOSS"))
 	var wide := display_width(name, 27) + 70.0

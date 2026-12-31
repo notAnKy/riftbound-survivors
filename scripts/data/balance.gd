@@ -10,45 +10,70 @@ const PACE := 1.28
 
 # Enemy health at round N is (BASE + PER_ROUND * N) * type multiplier * curve.
 #
-# Tuned by playing whole runs, start to finish. The old curve took a slime from
-# 15 health to 1200 while shop money grew a third as fast, so every run was
-# comfortable until it was suddenly over. This one takes it to about 430, which
-# a build that keeps merging can follow and a build that does not cannot.
+# Tuned by playing whole runs, start to finish. The first few waves are gentle;
+# from wave 5 the crowd toughens faster than a build does by itself, so the shop
+# has to be answered rather than emptied.
 const ENEMY_HP_BASE := 8.0
-const ENEMY_HP_PER_ROUND := 5.5
-const ROUND_INTENSITY := 1.06
+const ENEMY_HP_PER_ROUND := 6.0
+const ROUND_INTENSITY := 1.08
+# From here a build has its shape and grows more slowly, so the crowd does too.
+# At one rate throughout, nobody saw wave 14.
+const EASE_FROM := 10
+const LATE_INTENSITY := 1.018
+const ENEMY_DAMAGE_LATE := 0.6
 
 # Faster and harder-hitting, for the same reason. A wave should be threatening
 # because the things in it are dangerous, not because there are hundreds.
 const ENEMY_SPEED_MIN := 82.0
 const ENEMY_SPEED_MAX := 120.0
-const ENEMY_SPEED_PER_ROUND := 5.4
+const ENEMY_SPEED_PER_ROUND := 5.7
 const ENEMY_DAMAGE_PER_ROUND := 1.6
 
-# A boss is priced as a very fat enemy rather than on its own curve. It used to
-# be BOSS_HP_BASE * (1 + 0.18 * round), which is *linear* while every regular
-# enemy compounds -- so a wave-20 brute ended up with 2.4x the final boss's
-# health, and the wave-5 boss died in about two seconds of focused fire. Running
-# it through enemy_hp means it can never fall behind the crowd again.
-const BOSS_HP_TYPE := 68.0
+# A boss is priced as a very fat enemy rather than on its own curve, so it can
+# never fall behind the crowd it stands in. The figure is what makes a good build
+# need the better part of a minute: at 68 the first one was dead in three seconds
+# and nobody ever saw it attack.
+# One each, because a build does not grow evenly: it is still being put together
+# at wave 10 and has snowballed by wave 20.
+const BOSS_HP_TYPES := [205.0, 175.0, 300.0, 380.0]
+# How much of the usual crowd keeps coming while a boss is standing. A fight this
+# long has to be about the boss: with everybody else at full strength nobody could
+# tell what had hit them.
+const BOSS_CROWD := 0.55
+# Bandages it knocks loose each time it loses its temper. Something to go and get,
+# in the middle of the worst of it.
+const BOSS_RAGE_BANDAGES := 3
 # And it hits harder than the thing it is standing in a crowd of.
-const BOSS_DAMAGE := 1.5
-const BOSS_SPEED_BASE := 72.0
-const BOSS_SPEED_PER_ROUND := 2.8
+const BOSS_DAMAGE := 1.35
+const BOSS_SPEED_BASE := 92.0
+const BOSS_SPEED_PER_ROUND := 3.2
 
 # A boss that only walks at you is a health bar with legs. Every few seconds it
-# punctuates the chase with a radial volley, alternating a four-spoke plus and
-# an eight-spoke star so consecutive volleys never line up -- the star goes
-# through the gaps the plus left.
-const BOSS_VOLLEY_SECONDS := 3.4
+# does one of the things on its list.
+const BOSS_VOLLEY_SECONDS := 2.7
+# It gets angry twice, at these shares of its health. Each time the list grows,
+# the gaps between attacks shrink and it walks faster.
+const BOSS_RAGE_AT := [0.66, 0.33]
+const BOSS_RAGE_PACE := [1.0, 0.8, 0.64]
+const BOSS_RAGE_SPEED := 0.12
+# A rush covers about five hundred pixels: further than a walk gets you, not
+# further than a sidestep.
+const BOSS_RUSH_SPEED := 900.0
+const BOSS_RUSH_TIME := 0.45
+const BOSS_LEAP_TIME := 0.8
+const BOSS_LEAP_REACH := 200.0
 const BOSS_VOLLEY_SPOKES := 8
-const BOSS_VOLLEY_DAMAGE := 0.55
+const BOSS_VOLLEY_DAMAGE := 0.46
 const BOSS_VOLLEY_SPEED := 250.0
 
 # Levelling. XP needed for the next level is previous * GROWTH + FLAT.
 const XP_FIRST_LEVEL := 10
-const XP_GROWTH := 1.22
+const XP_GROWTH := 1.24
 const XP_FLAT := 3
+# Past this price a level climbs gently. At the steep rate the whole way, a build
+# all but stopped growing at wave 10 while everything coming at it did not.
+const XP_STEEP_UNTIL := 170
+const XP_LATE_GROWTH := 1.06
 
 # Seconds between arrivals, how fast that shortens, and where it stops. After
 # that the crowd grows by how many come at once, never by how often: difficulty
@@ -60,8 +85,8 @@ const SPAWN_INTERVAL_MIN := 0.42
 # thickens a little every wave. It used to be a whole number that doubled on
 # wave 6, and wave 6 is where every run ended.
 const SPAWN_CROWD_FROM := 2
-const SPAWN_CROWD_PER_ROUND := 0.13
-const SPAWN_CROWD_MAX := 3.0
+const SPAWN_CROWD_PER_ROUND := 0.115
+const SPAWN_CROWD_MAX := 2.6
 # A hard ceiling on live bodies. The spawner simply waits above it: the frame
 # cost is real, and a crowd already too big to fight is not made more
 # interesting by being bigger.
@@ -113,9 +138,8 @@ static func spawn_interval(round_number: int, danger: int) -> float:
 # In-wave healing has to stay scarce. It used to scale with the kill count, and
 # the kill count explodes with your damage: by round 7 the passive drip
 # out-paced a whole crowd hitting you, so standing still was the strongest play.
-# The bandage roll, the per-kill trickle and lifesteal are all deliberately thin,
-# and lifesteal is capped per hit so a piercing crit cannot refill the bar.
-const HEALTH_DROP_CHANCE := 0.02
+# The bandage roll, the per-kill trickle and lifesteal are all deliberately thin.
+const HEALTH_DROP_CHANCE := 0.015
 const HEALTH_DROP_AMOUNT := 8
 const HEAL_EVERY_KILLS := 65
 const HEAL_ON_KILLS := 2.0
@@ -133,9 +157,9 @@ const HEAL_ON_KILLS := 2.0
 # left alone.
 const SYNERGY_ITEM_CAP := 12
 # A hard ceiling on regen, so no combination of sources can outrun a crowd.
-# Halved again on play feedback: "I take damage and heal immediately" at round
-# 7. Regen is the stat that quietly decides whether damage matters at all.
-const REGEN_CAP := 3.0
+# Halved again, twice, on play feedback: "I take damage and heal immediately".
+# Regen is the stat that quietly decides whether damage matters at all.
+const REGEN_CAP := 1.5
 # Armor is amount * (1 - armor / (armor + ARMOR_SOFTNESS)), then floored at
 # ARMOR_MIN_TAKEN. Softness was 30, which is why 70 armor read as 70% off.
 const ARMOR_SOFTNESS := 55.0
@@ -146,7 +170,12 @@ const DODGE_CAP := 30.0
 # After a hit nothing else lands for this long. Being surrounded used to be seven
 # bites on one frame, and a full bar gone before anybody could press a button.
 const MERCY := 0.26
-const LIFESTEAL_MAX_PER_HIT := 0.004
+# Lifesteal is a chance on each hit to win back a single point, and then nothing
+# for a moment. It used to be a share of the damage paid on every hit, and a rack
+# of fast guns lands thirty a second: two percent of it healed twenty a second
+# and nothing in the game could kill you.
+const LIFESTEAL_HEAL := 1.0
+const LIFESTEAL_WAIT := 0.4
 
 # Between-wave healing is the opposite case. Each wave ought to be its own
 # question, so most of what a bad one cost comes back: a flat share of the bar,
@@ -175,6 +204,17 @@ const BLOAT_FUSE := 0.55
 const COOP_ENEMY_HP := 0.45
 const COOP_SPAWN := 0.35
 
+# What a coin drop is worth, as a share of its face value. Kills per wave grow far
+# faster than prices do, so at full value a good wave 9 paid for seven things at
+# once and choosing between them meant nothing. Coins are the level track too, so
+# this is also what keeps a build from having everything by the middle of a run.
+const COIN_FULL_UNTIL := 2
+const COIN_FADE := 0.055
+const COIN_MIN := 0.68
+
+static func coin_rate(round_number: int) -> float:
+	return maxf(COIN_MIN, 1.0 - maxf(0.0, float(round_number - COIN_FULL_UNTIL)) * COIN_FADE)
+
 # Shop prices climb per wave, and they compound.
 #
 # This used to be linear -- 1 + round * rate -- which reached only 4.6x by wave
@@ -184,6 +224,11 @@ const COOP_SPAWN := 0.35
 # no scarcity left at all, and a stat sheet with a hundred items on it makes
 # every other number meaningless. Compounding at the same rate reaches ~38x.
 const SHOP_INFLATION_PER_WAVE := 0.13
+# The same from EASE_FROM on, for the same reason.
+const SHOP_INFLATION_LATE := 0.06
+
+static func shop_inflation(round_number: int) -> float:
+	return pow(1.0 + SHOP_INFLATION_PER_WAVE, float(mini(round_number, EASE_FROM))) * pow(1.0 + SHOP_INFLATION_LATE, float(maxi(0, round_number - EASE_FROM)))
 # Each item already held makes the next one dearer. Wave inflation alone kept
 # prices level with income, so the count purchased per wave never fell and a run
 # still finished holding ninety of them. This is what makes an item a decision
@@ -199,6 +244,9 @@ const NOVA_COOLDOWN := 8.0
 # A run is a fixed twenty waves. Clearing the last one wins it, which is what
 # gives the shop decisions somewhere to build toward.
 const FINAL_WAVE := 20
+# The first market that can stock each weapon tier. Before this a lucky roll could
+# hand out a tier IV on wave 1.
+const TIER_FROM := [1, 2, 5, 9]
 
 # Danger levels are the replay ladder: beating one opens the next. Enemies get
 # tougher, and materials rise to part-compensate so the shop keeps pace.
@@ -254,7 +302,7 @@ static func elite_chance(round_number: int) -> float:
 	return minf(ELITE_CHANCE_BASE + float(round_number) * ELITE_CHANCE_PER_ROUND, ELITE_CHANCE_MAX)
 
 static func intensity(round_number: int) -> float:
-	return pow(ROUND_INTENSITY, round_number - 1)
+	return pow(ROUND_INTENSITY, mini(round_number, EASE_FROM) - 1) * pow(LATE_INTENSITY, maxi(0, round_number - EASE_FROM))
 
 static func enemy_hp(round_number: int, type_multiplier: float) -> float:
 	var base := ENEMY_HP_BASE + ENEMY_HP_PER_ROUND * float(round_number)
@@ -264,13 +312,13 @@ static func enemy_hp(round_number: int, type_multiplier: float) -> float:
 # enemy.gd; it is here so the balance model and the suite read the same figure
 # the game does rather than a second copy that can drift.
 static func enemy_damage(round_number: int, base: float) -> float:
-	return base + float(round_number) * ENEMY_DAMAGE_PER_ROUND
+	return base + float(mini(round_number, EASE_FROM)) * ENEMY_DAMAGE_PER_ROUND + float(maxi(0, round_number - EASE_FROM)) * ENEMY_DAMAGE_LATE
 
 static func boss_hp(round_number: int) -> float:
-	return enemy_hp(round_number, BOSS_HP_TYPE)
+	return enemy_hp(round_number, BOSS_HP_TYPES[clampi(int(round_number / 5.0) - 1, 0, BOSS_HP_TYPES.size() - 1)])
 
 static func next_level_xp(current: int) -> int:
-	return int(ceil(float(current) * XP_GROWTH)) + XP_FLAT
+	return int(ceil(float(current) * (XP_GROWTH if current < XP_STEEP_UNTIL else XP_LATE_GROWTH))) + XP_FLAT
 
 # The waves that have a fork in the road in front of them, and what a "market
 # sale" road takes off the prices. Never a boss wave: that road is not optional.

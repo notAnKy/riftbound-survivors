@@ -34,6 +34,8 @@ var level := 1
 var xp := 0
 var xp_to_next := Balance.XP_FIRST_LEVEL
 var nova_cooldown := 0.0
+# Until lifesteal can pay again.
+var leech_wait := 0.0
 # HUD feedback: healing not yet shown, and how recently something was pocketed.
 var heal_tally := 0.0
 var pocket_flash := 0.0

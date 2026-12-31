@@ -16,7 +16,7 @@ extends RefCounted
 # On top of that a shot can carry a `blast`, a `burn`, or `returns`. `look` is
 # its silhouette (see Projectile._draw) and `punch` how hard firing it feels.
 const MAX_TIER := 4
-const TIER_DAMAGE := 1.75
+const TIER_DAMAGE := 1.55
 const TIER_COOLDOWN := 0.91
 const TIER_PRICE := 2.4
 const TIER_NAMES := ["I", "II", "III", "IV"]
@@ -31,13 +31,13 @@ const CLASSES := {
 	"kinetic": {"name":"GUNNER", "color":Color("f0913a"),
 		"per_step":{"attack_range":9.0}, "text":"+9% Range"},
 	"arcane": {"name":"MAGIC", "color":Color("a272d8"),
-		"per_step":{"damage":6.0}, "text":"+6% Damage"},
+		"per_step":{"damage":5.0}, "text":"+5% Damage"},
 	"brutal": {"name":"HEAVY", "color":Color("e0503f"),
-		"per_step":{"damage":8.5, "speed":-3.0}, "text":"+8.5% Damage, -3% Speed"},
+		"per_step":{"damage":7.0, "speed":-3.0}, "text":"+7% Damage, -3% Speed"},
 	"swift": {"name":"QUICK", "color":Color("7fb84e"),
-		"per_step":{"attack_speed":8.0, "damage":-2.5}, "text":"+8% Attack Speed, -2.5% Damage"},
+		"per_step":{"attack_speed":6.0, "damage":-2.5}, "text":"+6% Attack Speed, -2.5% Damage"},
 	"void": {"name":"BLOODY", "color":Color("d8455a"),
-		"per_step":{"lifesteal":1.1, "armor":-1.5}, "text":"+1.1% Lifesteal, -1.5 Armor"},
+		"per_step":{"lifesteal":1.0, "armor":-1.5}, "text":"+1% Lifesteal, -1.5 Armor"},
 }
 
 static func class_name_of(id: String) -> String:

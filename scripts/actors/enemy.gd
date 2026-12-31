@@ -13,6 +13,8 @@ signal wants_heal(at: Vector2, reach: float, share: float)
 signal popped(body: Enemy)
 signal telegraphed(at: Vector2, boss: bool)
 signal burning(at: Vector2)
+# A boss that has just lost its temper.
+signal raged(body: Enemy)
 # Came down from a hop.
 signal landed(body: Enemy)
 
@@ -60,6 +62,16 @@ var windup := 0.0
 var windup_total := 1.0
 var pattern := ""
 var queue: Array[Dictionary] = []
+# How many times it has lost its temper.
+var phase := 0
+# A rush: how long this one has left, and how many are still to come.
+var rush_time := 0.0
+var rush_left := 0
+# A leap: where from, where to, and how long until it comes down.
+var leap_time := 0.0
+var leap_left := 0
+var leap_from := Vector2.ZERO
+var leap_to := Vector2.ZERO
 var alive := true
 var tint := Color.WHITE
 # Which way the last blow was travelling, so the body goes that way when it goes.
@@ -164,6 +176,9 @@ func _physics_process(delta: float) -> void:
 		if slow_timer <= 0.0: slow_factor = 1.0
 	if burn_timer > 0.0: smoulder(delta)
 	if not alive: return
+	if leap_time > 0.0:
+		tick_leap(delta)
+		return
 	var to_player := player.position - position
 	# Ranges in the catalog are in paces, the same unit speeds are in.
 	var distance := to_player.length() / Balance.PACE
@@ -264,6 +279,9 @@ func _process(delta: float) -> void:
 # A boss that only walks at you is a health bar with legs. Every few seconds it
 # stops, crouches and flashes, and then does one of the things on its list. The
 # crouch is the whole design: it is always long enough to act on.
+#
+# It gets angry twice on the way down. Each time it learns something new, waits
+# less between attacks and walks faster, so the last third is its own fight.
 func tick_boss(delta: float, walk: Vector2) -> Vector2:
 	for step in queue: step.wait -= delta
 	while not queue.is_empty() and float(queue[0].wait) <= 0.0:
@@ -271,23 +289,98 @@ func tick_boss(delta: float, walk: Vector2) -> Vector2:
 	if windup > 0.0:
 		windup -= delta
 		rig.stance = -1.0
+		# A rush follows the player with its eyes, then commits.
+		if pattern.begins_with("rush") and windup > 0.16: charge_dir = walk_line()
 		if windup <= 0.0:
 			rig.stance = 0.0
 			rig.jab = Vector2(0, -34)
 			unleash(pattern)
 		return Vector2.ZERO
+	if rush_time > 0.0:
+		rush_time -= delta
+		if rush_time <= 0.0:
+			charge_state = "ready"
+			rig.stance = 0.0
+			if rush_left > 0:
+				rush_left -= 1
+				wind("rush", 0.42)
+				pattern = "rush again"
+		return charge_dir * Balance.BOSS_RUSH_SPEED
 	if not queue.is_empty(): return walk * 0.35
 	volley_timer -= delta
 	if volley_timer <= 0.0:
-		# Faster below half health, so a fight builds instead of repeating.
-		volley_timer = Balance.BOSS_VOLLEY_SECONDS * (0.72 if hp < max_hp * 0.5 else 1.0)
-		var list: Array = definition.get("patterns", ["cross", "star"])
-		pattern = String(list[volley_index % list.size()])
+		volley_timer = Balance.BOSS_VOLLEY_SECONDS * float(Balance.BOSS_RAGE_PACE[phase])
+		var list := repertoire()
+		wind(String(list[volley_index % list.size()]))
 		volley_index += 1
-		windup_total = 0.95 if pattern == "slam" else 0.55
-		windup = windup_total
-		telegraphed.emit(position, true)
 	return walk
+
+# Everything it knows so far: what it came with, and what each rage taught it.
+func repertoire() -> Array:
+	var list: Array = (definition.get("patterns", ["cross", "star"]) as Array).duplicate()
+	var learns: Array = definition.get("rage", [])
+	for i in range(mini(phase, learns.size())): list.append_array(learns[i])
+	return list
+
+func walk_line() -> Vector2:
+	return (player.position - position).normalized() if player != null else charge_dir
+
+func wind(which: String, seconds: float = 0.0) -> void:
+	pattern = which
+	windup_total = seconds if seconds > 0.0 else (0.9 if which == "slam" else (0.7 if which in ["rush", "leap"] else 0.5))
+	windup = windup_total
+	if which == "rush": charge_dir = walk_line()
+	telegraphed.emit(position, true)
+
+# Called as its health crosses a line. It drops what it was doing, throws a ring
+# of shots off itself and goes straight into the first of its new tricks.
+func rage() -> void:
+	phase += 1
+	speed *= 1.0 + Balance.BOSS_RAGE_SPEED
+	queue.clear()
+	windup = 0.0
+	rush_time = 0.0
+	rush_left = 0
+	leap_left = 0
+	charge_state = "ready"
+	rig.stance = 0.0
+	fan(14, randf() * TAU, 0.1, contact_damage * Balance.BOSS_VOLLEY_DAMAGE, 0.7)
+	volley_index = repertoire().size() - (definition.get("rage", [[], []])[phase - 1] as Array).size()
+	volley_timer = 1.0
+	raged.emit(self)
+
+func rush() -> void:
+	charge_state = "dash"
+	rush_time = Balance.BOSS_RUSH_TIME
+	rig.stance = 0.8
+
+func leap() -> void:
+	leap_from = position
+	var ahead := player.position + player.velocity * 0.3 if player != null else position
+	var yard := Arena.BOUNDS.grow(-radius)
+	leap_to = ahead.clamp(yard.position, yard.end)
+	leap_time = Balance.BOSS_LEAP_TIME
+	velocity = Vector2.ZERO
+	wants_blast.emit(leap_to, Balance.BOSS_LEAP_REACH, contact_damage, Balance.BOSS_LEAP_TIME, leap_to)
+
+# Over everything on the way, so nothing underneath is touched until it lands.
+func tick_leap(delta: float) -> void:
+	leap_time = maxf(0.0, leap_time - delta)
+	var t := 1.0 - leap_time / Balance.BOSS_LEAP_TIME
+	position = leap_from.lerp(leap_to, smoothstep(0.0, 1.0, t))
+	rig.lift = sin(t * PI) * 230.0
+	rig.stance = 0.8
+	if leap_time > 0.0: return
+	rig.lift = 0.0
+	rig.stance = 0.0
+	rig.punch = 1.4
+	landed.emit(self)
+	fan(8, randf() * TAU, 0.0, contact_damage * Balance.BOSS_VOLLEY_DAMAGE, 0.8)
+	if leap_left > 0:
+		leap_left -= 1
+		wind("leap", 0.4)
+		# Not "leap", or unleash would start the count over.
+		pattern = "leap again"
 
 func unleash(which: String) -> void:
 	var bite := contact_damage * Balance.BOSS_VOLLEY_DAMAGE
@@ -310,7 +403,45 @@ func unleash(which: String) -> void:
 		"rain":
 			for i in range(9): queue.append({"wait": float(i) * 0.14, "rain": true, "damage": bite * 1.3})
 		"summon":
-			wants_spawn.emit(String(definition.get("brood", "husk")), 5)
+			wants_spawn.emit(String(definition.get("brood", "husk")), 5 + phase * 2)
+		"rush":
+			# Straight at the player, and again, and again. The lane is painted
+			# first every time.
+			rush_left = 1 + phase
+			rush()
+		"rush again":
+			rush()
+		"leap":
+			leap_left = phase
+			leap()
+		"leap again":
+			leap()
+		"quake":
+			# The ground goes up in a line, or three of them once it is angry.
+			for arm in ([0.0] if phase == 0 else [-0.55, 0.0, 0.55]):
+				for i in range(8):
+					var at := position + Vector2.from_angle(toward + arm) * (radius + 70.0 + float(i) * 118.0)
+					if Arena.BOUNDS.has_point(at): wants_blast.emit(at, 82.0, bite * 1.4, 0.5 + float(i) * 0.11, at)
+		"cage":
+			# A ring of them round the player with one way out, then the middle.
+			if player == null: return
+			var heart := player.position
+			for i in range(10):
+				if i == volley_index % 10: continue
+				var at := heart + Vector2.from_angle(TAU * float(i) / 10.0) * 262.0
+				if Arena.BOUNDS.has_point(at): wants_blast.emit(at, 84.0, bite * 1.4, 0.95, position)
+			wants_blast.emit(heart, 170.0, bite * 1.7, 1.65, position)
+		"wall":
+			# Rows of shots marching across, each with a door in it somewhere else.
+			for row in range(2 + phase):
+				var door := randi_range(-4, 4)
+				for i in range(-9, 10):
+					if absi(i - door) <= 1: continue
+					queue.append({"wait": float(row) * 0.75, "angle": toward, "aside": float(i) * 62.0, "damage": bite, "speed": 0.9})
+		"whirl":
+			# Two arms turning against each other.
+			for i in range(26):
+				for way in [1.0, -1.0]: queue.append({"wait": float(i) * 0.085, "angle": toward + PI * 0.5 + way * float(i) * 0.31, "damage": bite, "speed": 0.8})
 		"ring":
 			for i in range(18):
 				# One gap, somewhere near the player but not on them.
@@ -328,7 +459,8 @@ func perform(step: Dictionary) -> void:
 		wants_blast.emit(at, 95.0, step.damage, 0.95, position)
 		return
 	var angle: float = step.angle if step.has("angle") else (player.position - position).angle() + float(step.lead)
-	wants_shot.emit(position + Vector2.from_angle(angle) * radius, Vector2.from_angle(angle), step.damage, Balance.BOSS_VOLLEY_SPEED * float(step.speed))
+	var from := position + Vector2.from_angle(angle) * radius + Vector2.from_angle(angle + PI * 0.5) * float(step.get("aside", 0.0))
+	wants_shot.emit(from, Vector2.from_angle(angle), step.damage, Balance.BOSS_VOLLEY_SPEED * float(step.speed))
 
 func push(direction: Vector2, force: float) -> void:
 	knockback = direction.normalized() * force
@@ -369,6 +501,7 @@ func take_damage(amount: float, crit: bool = false, quiet: bool = false) -> void
 		popped.emit(self)
 		died.emit(position, material_value, is_boss, definition)
 		queue_free()
+	elif is_boss and phase < Balance.BOSS_RAGE_AT.size() and hp < max_hp * float(Balance.BOSS_RAGE_AT[phase]): rage()
 
 # Winding up is telegraphed by crouching, glowing and laying the lane out on the
 # ground, so a charge is something you can react to.
@@ -432,10 +565,13 @@ func _draw() -> void:
 		draw_arc(Vector2.ZERO, radius * 1.75, 0.0, TAU, 40, Paint.INK, 12.0, true)
 		draw_arc(Vector2.ZERO, radius * 1.75, 0.0, TAU, 40, Paint.YELLOW, 6.0, true)
 		draw_set_transform(Vector2.ZERO)
-	if charge_state == "windup": draw_lane(foot)
+	if charge_state == "windup":
+		draw_lane(foot, 1.0 - charge_timer / maxf(float(definition.get("charge_windup", 0.65)), 0.01),
+			speed * float(definition.get("charge_speed", 5.0)) * float(definition.get("charge_time", 0.5)) * Balance.PACE)
 	if windup > 0.0:
 		var t := 1.0 - clampf(windup / windup_total, 0.0, 1.0)
 		if pattern == "slam": FieldMarks.danger_ring(self, Vector2.ZERO, 270.0, t, age)
+		elif pattern.begins_with("rush"): draw_lane(foot, t, Balance.BOSS_RUSH_SPEED * Balance.BOSS_RUSH_TIME * Balance.PACE)
 		else:
 			draw_set_transform(Vector2(0, foot), 0.0, Vector2(1.0, 0.42))
 			draw_arc(Vector2.ZERO, radius * (2.6 - t * 1.0), 0.0, TAU, 40, Paint.INK, 15.0, true)
@@ -449,9 +585,7 @@ func _draw() -> void:
 	draw_rect(Rect2(-width * 0.5, top, width * clampf(hp / max_hp, 0.0, 1.0), 7.0), Paint.YELLOW if is_elite else Paint.RED)
 
 # Where a charge is about to go: arrows painted along the exact strip it covers.
-func draw_lane(foot: float) -> void:
-	var ready := 1.0 - charge_timer / maxf(float(definition.get("charge_windup", 0.65)), 0.01)
-	var length := speed * float(definition.get("charge_speed", 5.0)) * float(definition.get("charge_time", 0.5)) * Balance.PACE
+func draw_lane(foot: float, ready: float, length: float) -> void:
 	draw_set_transform(Vector2(0, foot * 0.5), charge_dir.angle())
 	draw_rect(Rect2(0, -radius, length, radius * 2.0), Color(Paint.RED, 0.22))
 	var steps := int(length / 46.0)

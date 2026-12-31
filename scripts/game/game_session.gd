@@ -479,6 +479,7 @@ func tick(delta: float) -> void:
 	run_time += delta
 	for who in survivors:
 		who.nova_cooldown = maxf(0.0, who.nova_cooldown - delta)
+		who.leech_wait = maxf(0.0, who.leech_wait - delta)
 	pickup_clock = maxf(0.0, pickup_clock - delta)
 	if pickup_clock <= 0.0: pickup_streak = 0
 	aim_players()
@@ -859,6 +860,7 @@ func spawn_enemies(delta: float) -> void:
 	if spawn_timer > 0.0: return
 	# Two players kill far faster than one, so the crowd arrives faster too.
 	var crowd := 1.0 + Balance.COOP_SPAWN * float(maxi(0, survivors.size() - 1))
+	if boss_alive(): crowd *= Balance.BOSS_CROWD
 	spawn_timer = Balance.spawn_interval(round_number, danger) / crowd / road_factor("count")
 	var options := EnemyCatalog.available(round_number)
 	var elite_odds := Balance.elite_chance(round_number) + float(road.get("elite", 0.0))
@@ -969,8 +971,20 @@ func spawn_enemy(def: Dictionary, at: Vector2, is_boss: bool, is_elite: bool = f
 	enemy.popped.connect(on_enemy_popped)
 	enemy.landed.connect(on_enemy_landed)
 	enemy.burning.connect(func(where: Vector2) -> void: fx.ember(where))
+	enemy.raged.connect(on_boss_raged)
 	enemy.telegraphed.connect(func(_where: Vector2, big: bool) -> void: audio.play("dash", -2.0 if big else -8.0, 0.05, 0.6))
 	return enemy
+
+# It has had enough. Said out loud, because everything it does from here is worse.
+func on_boss_raged(big: Enemy) -> void:
+	announce("ENRAGED" if big.phase == 1 else "FURIOUS", String(big.definition.name))
+	for i in range(Balance.BOSS_RAGE_BANDAGES):
+		var spot := big.position + Vector2.from_angle(TAU * float(i) / float(Balance.BOSS_RAGE_BANDAGES) + big.age) * 190.0
+		drop_pickup(spot.clamp(Arena.BOUNDS.position + Vector2(60, 60), Arena.BOUNDS.end - Vector2(60, 60)), int(Balance.HEALTH_DROP_AMOUNT), Pickup.KIND_HEALTH)
+	fx.stomp(big.position, 300.0)
+	add_shake(20.0)
+	hit_stop(0.12)
+	audio.play("boom", 0.0, 0.0, 0.8)
 
 # The heavy ones are felt.
 func on_enemy_landed(enemy: Enemy) -> void:
@@ -1274,16 +1288,15 @@ func add_shot(who: Survivor, direction: Vector2, speed: float, life: float, dama
 	shot.dealt_damage.connect(on_damage_dealt.bind(who))
 	return shot
 
-func on_damage_dealt(amount: float, who: Survivor = null) -> void:
+# Called for every hit, however small: what matters to lifesteal is that it landed.
+func on_damage_dealt(_amount: float, who: Survivor = null) -> void:
 	var owner := who if who != null else me
 	if owner == null: return
 	var leech := owner.stats.get_stat("lifesteal")
 	if leech <= 0.0 or not is_instance_valid(owner.player): return
-	# Capped per hit: a piercing weapon reports a hit per enemy, and a crit
-	# multiplies the amount, so an uncapped percentage refilled the bar from a
-	# single shot into a crowd.
-	var ceiling := owner.player.max_hp * Balance.LIFESTEAL_MAX_PER_HIT
-	owner.player.heal(minf(amount * leech / 100.0, ceiling))
+	if owner.leech_wait > 0.0 or rng.randf() * 100.0 >= leech: return
+	owner.leech_wait = Balance.LIFESTEAL_WAIT
+	owner.player.heal(Balance.LIFESTEAL_HEAL)
 
 func on_enemy_shot(from: Vector2, direction: Vector2, damage: float, shot_speed: float) -> void:
 	var shot: Projectile = SHOT_SCENE.instantiate()
@@ -1302,7 +1315,8 @@ func on_enemy_died(at: Vector2, material_value: int, was_boss: bool, definition:
 		hit_stop(Balance.HITSTOP_BOSS_DEATH)
 	else:
 		add_shake(Balance.SHAKE_KILL)
-	drop_pickup(at, coins_for(material_value), Pickup.KIND_MATERIAL)
+	var coins := coins_for(material_value)
+	if coins > 0: drop_pickup(at, coins, Pickup.KIND_MATERIAL)
 	# Luck nudges the bandage roll, so the stat is worth something outside the
 	# shop as well.
 	if rng.randf() < bandage_odds():
@@ -1320,7 +1334,7 @@ func bandage_odds() -> float:
 
 # Fractions are rolled for rather than rounded, so 1.4 coins is worth 1.4 coins.
 func coins_for(value: int) -> int:
-	var exact := float(value) * road_factor("coins")
+	var exact := float(value) * road_factor("coins") * Balance.coin_rate(round_number)
 	return int(exact) + (1 if rng.randf() < exact - floorf(exact) else 0)
 
 # A bloater hurts the player on death, so killing one at your feet is a real
