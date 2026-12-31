@@ -17,8 +17,9 @@ const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1
 # how hard the screen is allowed to move.
 const QUALITY := ["LOW", "MEDIUM", "HIGH"]
 const QUALITY_NUMBERS := [18, 36, 60]
-const QUALITY_PROPS := [0, 10, 22]
-const QUALITY_SHAKE := [0.0, 0.7, 1.0]
+const QUALITY_PROPS := [8, 18, 30]
+const QUALITY_SHAKE := [0.4, 0.8, 1.0]
+const QUALITY_FX := [0.35, 0.7, 1.0]
 
 # 0 is Godot's "no cap". A cap is worth having even on a machine that can go
 # faster: an uncapped loop heats a laptop for frames nobody sees.
@@ -57,3 +58,6 @@ static func prop_count(quality_index: int) -> int:
 
 static func shake_scale(quality_index: int) -> float:
 	return QUALITY_SHAKE[clampi(quality_index, 0, QUALITY.size() - 1)]
+
+static func fx_amount(quality_index: int) -> float:
+	return QUALITY_FX[clampi(quality_index, 0, QUALITY.size() - 1)]

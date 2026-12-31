@@ -20,6 +20,10 @@ const BASE := {
 	"harvesting": 0.0,
 	"attack_range": 0.0,
 	"pickup_radius": 0.0,
+	"cooldowns": 0.0,
+	"multishot": 0.0,
+	"burn": 0.0,
+	"thorns": 0.0,
 }
 
 const LABELS := {
@@ -39,11 +43,16 @@ const LABELS := {
 	"pickup_radius": "Pickup Range",
 	"knockback": "Knockback",
 	"slow": "Slow",
+	"cooldowns": "Dash & Nova Rate",
+	"multishot": "Extra Shot",
+	"burn": "Burn",
+	"thorns": "Thorns",
 }
 
 # Stats shown with a % sign in the UI.
 const PERCENT := ["lifesteal", "damage", "attack_speed", "crit_chance",
-	"crit_damage", "dodge", "speed", "luck", "attack_range", "slow"]
+	"crit_damage", "dodge", "speed", "luck", "attack_range", "slow",
+	"cooldowns", "multishot"]
 
 var values: Dictionary = {}
 
@@ -110,6 +119,19 @@ func range_multiplier() -> float:
 
 func speed_multiplier() -> float:
 	return maxf(0.3, 1.0 + get_stat("speed") / 100.0)
+
+# What dash and nova cooldowns are multiplied by.
+func cooldown_multiplier() -> float:
+	return 1.0 / maxf(0.4, 1.0 + get_stat("cooldowns") / 100.0)
+
+# Damage per second set alight by any hit, after the damage stat.
+func burn_per_second() -> float:
+	return maxf(get_stat("burn"), 0.0) * damage_multiplier()
+
+# Whole shots for every full hundred, and a roll for the rest.
+func extra_shots(rng: RandomNumberGenerator) -> int:
+	var chance := maxf(get_stat("multishot"), 0.0)
+	return int(chance / 100.0) + (1 if rng.randf() * 100.0 < fmod(chance, 100.0) else 0)
 
 # Returns the damage multiplier for this shot: 1.0, or the crit multiplier.
 func roll_crit(rng: RandomNumberGenerator) -> float:

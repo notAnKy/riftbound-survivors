@@ -1,19 +1,19 @@
 [gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/actors/enemy.gd" id="1_enemy"]
-[ext_resource type="Texture2D" path="res://assets/sprites/e_husk.png" id="2_tex"]
+[ext_resource type="Script" path="res://scripts/actors/actor_rig.gd" id="2_rig"]
 
 [sub_resource type="CircleShape2D" id="CircleShape2D_body"]
-radius = 13.0
+radius = 16.0
 
 [node name="Enemy" type="CharacterBody2D"]
 collision_layer = 4
 collision_mask = 5
+motion_mode = 1
 script = ExtResource("1_enemy")
 
-[node name="Sprite" type="Sprite2D" parent="."]
-texture_filter = 2
-texture = ExtResource("2_tex")
+[node name="Rig" type="Node2D" parent="."]
+script = ExtResource("2_rig")
 
 [node name="Body" type="CollisionShape2D" parent="."]
 shape = SubResource("CircleShape2D_body")

@@ -16,9 +16,10 @@ licence obligation, no attribution owed, nothing to keep track of.
 
 | What | Count | Generator |
 | --- | --- | --- |
-| Characters, enemies, bosses | 17 | `tests/draw_actors.gd` |
-| Props and floor tiles | 4 | `tests/draw_actors.gd` |
-| Weapon and item icons | 32 | `tests/draw_icons.gd` |
+| Characters, enemies, bosses (body and face) | 21 | `tests/draw_actors.gd` |
+| Props, splats, shadow, foot | all | `tests/draw_actors.gd` |
+| Weapon and item icons, particle atlas | all | `tests/draw_icons.gd` |
+| Ground, sky, portal, post effects | all | `shaders/` |
 
 **Every image in the game is in this table.** `assets/sprites/` and
 `assets/icons/` contain nothing else.

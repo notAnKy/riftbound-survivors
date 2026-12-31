@@ -15,7 +15,7 @@ Everything is listed in-game under Settings > Controls, for whichever device
 you are holding. The short version:
 
   WASD / arrows     move (that is the only thing you control)
-  Left Shift        Rift Dash
+  Shift / Space     Rift Dash - nothing can hit you during it
   E                 Rift Nova - damages and throws back everything near you
   1-4               pick a level-up reward, or buy that shop slot
   L                 pin the shop offer you are on (it survives rerolls)
@@ -68,10 +68,9 @@ and the armory tells you which.
 What would help most
 --------------------
 1. Which wave you died on, and what killed you.
-2. Do the enemies feel too FAST? They were made faster and fewer on purpose,
-   and that is the change most likely to feel unfair rather than hard.
-3. Are the bosses on waves 5, 10 and 15 real fights now? They fire in a plus
-   and star pattern - is that readable, or just noise?
+2. Do waves 1-5 feel busy enough, and do waves 8-12 feel like a wall?
+3. There are four bosses, on waves 5, 10, 15 and 20. Can you read what each one
+   is about to do, or is it just noise?
 4. Did you ever feel unkillable? Standing still in a crowd should kill you.
 5. If it stutters: turn on Show FPS and say what the number is, and whether
    Quality: Low changes it. Those are two different problems.

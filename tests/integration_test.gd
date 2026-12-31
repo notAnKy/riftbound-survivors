@@ -4,7 +4,7 @@ extends SceneTree
 # Run: godot --headless --script res://tests/integration_test.gd
 
 var failures := 0
-const EXPECTED_CHECKS := 399
+const EXPECTED_CHECKS := 445
 var checks := 0
 
 func _initialize() -> void:
@@ -35,77 +35,121 @@ func fresh_game() -> Node:
 	game.profile.data.unlocked_characters = [0, 1, 2, 3, 4, 5]
 	game.state = "playing"
 	game.start_run()
+	# The victory lap after a wave is presentation; it has a test of its own.
+	game.session.outro_length = 0.0
 	await step(2)
 	return game
 
+# Every test, in order. Each builds its own game, so they are independent, and a
+# slice of them can run in a process of its own:
+#   godot --headless --path . --script res://tests/integration_test.gd -- 0/4
+const TESTS := [
+	"test_boot",
+	"test_spawn_inside_walls",
+	"test_enemies_separate",
+	"test_walls_contain_player",
+	"test_shot_kills_and_drops",
+	"test_pickup_is_collected",
+	"test_death_ends_run_once",
+	"test_boss_rounds",
+	"test_pause_freezes_the_field",
+	"test_wave_clear_opens_shop",
+	"test_shop_buying",
+	"test_weapon_combining",
+	"test_combine_in_the_shop",
+	"test_pinning_an_offer",
+	"test_spawns_land_where_they_happened",
+	"test_coop_lobby",
+	"test_lobby_seats_follow_join_order",
+	"test_coop_two_players",
+	"test_coop_movement",
+	"test_coop_down_and_revive",
+	"test_coop_separate_economies",
+	"test_coop_split_screen",
+	"test_weapon_rack_limit",
+	"test_multi_weapon_output",
+	"test_materials_are_currency_and_xp",
+	"test_healing",
+	"test_nova",
+	"test_stat_math",
+	"test_display_settings",
+	"test_menu_navigation",
+	"test_damage_numbers",
+	"test_elites",
+	"test_shake_and_hitstop",
+	"test_victory_ends_the_run",
+	"test_danger_levels",
+	"test_profile_persistence",
+	"test_achievements",
+	"test_every_icon_exists",
+	"test_audio_banks",
+	"test_music",
+	"test_healing_is_scarce",
+	"test_between_wave_healing",
+	"test_level_up_selection",
+	"test_pointer_does_not_fight_the_arrows",
+	"test_everything_drawn_is_clickable",
+	"test_spawn_gates_have_a_direction",
+	"test_crowd_control",
+	"test_controller",
+	"test_quit_confirmation",
+	"test_dash_key",
+	"test_slider_sweeping",
+	"test_shop_prices_climb",
+	"test_melee_archetype",
+	"test_orbital_archetype",
+	"test_homing_archetype",
+	"test_character_constraints",
+	"test_item_synergies",
+	"test_enemy_roster",
+	"test_weapon_classes",
+	"test_balance_curve",
+	"test_catalogs_are_built_once",
+	"test_profile_sanitizing",
+	"test_arrivals_are_announced",
+	"test_the_outro",
+	"test_the_rift_collapses",
+	"test_nothing_leaves_the_arena",
+	"test_chain_lightning",
+	"test_blast_and_burn",
+	"test_disc_comes_back",
+	"test_new_items",
+	"test_dash_is_untouchable",
+	"test_nova_clears_the_air",
+	"test_new_enemies",
+	"test_boss_riftlord",
+	"test_boss_voidcaller",
+	"test_boss_hollow_king",
+	"test_boss_riftmother",
+	"test_lobby_backs_out",
+	"test_armory_faces",
+	"test_every_screen_draws",
+]
+
 func bootstrap() -> void:
-	await test_boot()
-	await test_spawn_inside_walls()
-	await test_enemies_separate()
-	await test_walls_contain_player()
-	await test_shot_kills_and_drops()
-	await test_pickup_is_collected()
-	await test_death_ends_run_once()
-	await test_boss_rounds()
-	await test_pause_freezes_the_field()
-	await test_wave_clear_opens_shop()
-	await test_shop_buying()
-	await test_weapon_combining()
-	await test_combine_in_the_shop()
-	await test_pinning_an_offer()
-	await test_spawns_land_where_they_happened()
-	await test_coop_lobby()
-	await test_lobby_seats_follow_join_order()
-	await test_coop_two_players()
-	await test_coop_movement()
-	await test_coop_down_and_revive()
-	await test_coop_separate_economies()
-	await test_coop_split_screen()
-	await test_weapon_rack_limit()
-	await test_multi_weapon_output()
-	await test_materials_are_currency_and_xp()
-	await test_healing()
-	await test_nova()
-	test_stat_math()
-	test_display_settings()
-	await test_menu_navigation()
-	await test_damage_numbers()
-	await test_elites()
-	await test_shake_and_hitstop()
-	await test_victory_ends_the_run()
-	await test_danger_levels()
-	test_profile_persistence()
-	await test_achievements()
-	test_every_icon_exists()
-	await test_audio_banks()
-	await test_music()
-	await test_healing_is_scarce()
-	await test_between_wave_healing()
-	await test_level_up_selection()
-	await test_pointer_does_not_fight_the_arrows()
-	await test_everything_drawn_is_clickable()
-	await test_spawn_gates_have_a_direction()
-	await test_crowd_control()
-	await test_controller()
-	await test_quit_confirmation()
-	await test_dash_key()
-	await test_slider_sweeping()
-	test_shop_prices_climb()
-	await test_melee_archetype()
-	await test_orbital_archetype()
-	await test_homing_archetype()
-	await test_character_constraints()
-	await test_item_synergies()
-	await test_enemy_roster()
-	await test_weapon_classes()
-	test_balance_curve()
-	test_catalogs_are_built_once()
-	test_profile_sanitizing()
+	var part := 0
+	var parts := 1
+	var only := ""
+	for arg in OS.get_cmdline_user_args():
+		if "/" in arg:
+			part = int(arg.get_slice("/", 0))
+			parts = maxi(1, int(arg.get_slice("/", 1)))
+		else: only = arg
+	for i in range(TESTS.size()):
+		if only != "" and TESTS[i] != only: continue
+		if only == "" and i % parts != part: continue
+		var before := checks
+		print("TEST  " + TESTS[i])
+		await call(TESTS[i])
+		# A runtime error aborts only the function it happened in, so a broken
+		# test just stops asserting and the suite still reads as green.
+		if checks == before: check("%s asserted something" % TESTS[i], false)
 	# A GDScript runtime error aborts only the function it happened in, so a
 	# broken test just stops asserting and the suite still reads as green.
 	# Pin the count so that shows up as a failure.
 	var ran := checks
-	check("every assertion ran (%d of %d)" % [ran, EXPECTED_CHECKS], ran == EXPECTED_CHECKS)
+	if parts == 1 and only == "": check("every assertion ran (%d of %d)" % [ran, EXPECTED_CHECKS], ran == EXPECTED_CHECKS)
+	print("CHECKS: %d" % ran)
 	print("FAILURES: %d" % failures)
 	quit(1 if failures > 0 else 0)
 
@@ -309,9 +353,7 @@ func test_balance_curve() -> void:
 func test_wave_clear_opens_shop() -> void:
 	var game = await fresh_game()
 	var s = game.session
-	for enemy in s.actors.get_children():
-		s.actors.remove_child(enemy)
-		enemy.queue_free()
+	clear_field(s)
 	s.round_time_left = 0.0
 	s.round_phase = "cleanup"
 	await step(4)
@@ -816,25 +858,25 @@ func test_shake_and_hitstop() -> void:
 	var game = await fresh_game()
 	var s = game.session
 	s.shake = 0.0
-	s.position = Vector2.ZERO
+	s.kick = Vector2.ZERO
 	s.add_shake(Balance.SHAKE_NOVA)
 	check("shake builds up (%.1f)" % s.shake, s.shake > 0.0)
 	s.add_shake(1000.0)
 	check("and is capped (%.1f)" % s.shake, s.shake <= Balance.SHAKE_MAX)
 	await step(4)
-	check("it offsets the field", s.position != Vector2.ZERO)
+	check("it moves the camera (%s)" % s.camera.offset, s.camera.offset != Vector2.ZERO)
+	check("and never the world itself", s.position == Vector2.ZERO)
 	# The HUD is a sibling of the session, so it must not be moving with it.
 	check("but not the HUD", game.ui.position == Vector2.ZERO)
 	for i in range(120):
 		s._process(0.05)
-	# Back to where the session sits, which is not the origin: it is offset and
-	# scaled so the oversized arena lands on Arena.VIEW.
-	check("it settles back to rest (%.1f, %s)" % [s.shake, s.position],
-		is_zero_approx(s.shake) and s.position.is_equal_approx(s.view_origin))
-	check("and the arena is drawn exactly onto its view",
-		s.position.is_equal_approx(Arena.VIEW.position - Arena.BOUNDS.position * s.scale.x)
-		and is_equal_approx(Arena.BOUNDS.size.x * s.scale.x, Arena.VIEW.size.x)
-		and is_equal_approx(Arena.BOUNDS.size.y * s.scale.y, Arena.VIEW.size.y))
+	check("it settles back to rest (%.1f, %s)" % [s.shake, s.camera.offset],
+		is_zero_approx(s.shake) and s.camera.offset.length() < 0.5)
+	# Somebody who turned the effects off gets a camera that holds still.
+	s.rift_effects_enabled = false
+	s.add_shake(20.0)
+	s._process(0.016)
+	check("and the setting switches it off (%s)" % s.camera.offset, s.camera.offset.length() < 0.5)
 
 	s.hit_stop(0.05)
 	check("hit stop slows time (%.2f)" % Engine.time_scale, Engine.time_scale < 1.0)
@@ -851,9 +893,7 @@ func test_shake_and_hitstop() -> void:
 func test_victory_ends_the_run() -> void:
 	var game = await fresh_game()
 	var s = game.session
-	for enemy in s.actors.get_children():
-		s.actors.remove_child(enemy)
-		enemy.queue_free()
+	clear_field(s)
 	s.round_number = Balance.FINAL_WAVE
 	s.round_time_left = 0.0
 	s.round_phase = "cleanup"
@@ -979,7 +1019,7 @@ func test_every_icon_exists() -> void:
 		if Icons.texture(Icons.item_path(String(def.id))) == null:
 			missing.append("item:" + String(def.id))
 	check("every weapon and item has an icon (%s)" % ("all present" if missing.is_empty() else str(missing)), missing.is_empty())
-	check("a missing icon degrades instead of crashing", Icons.texture("res://assets/icons/does_not_exist.svg") == null)
+	check("a missing icon degrades instead of crashing", Icons.texture("res://assets/icons/does_not_exist.png") == null)
 
 # The old audio was one generated sine, so a busy wave was a single voice
 # cutting itself off. These assert the replacement is actually wired up.
@@ -1557,8 +1597,8 @@ func test_spawns_land_where_they_happened() -> void:
 	# Far from the origin, because the error grows with distance from it.
 	var far := Arena.BOUNDS.end - Vector2(240.0, 240.0)
 	var mob = s.spawn_enemy(EnemyCatalog.all()[0], far, false)
-	check("the session is genuinely transformed (%s vs %s)" % [mob.global_position.round(), mob.position.round()],
-		not mob.global_position.is_equal_approx(mob.position))
+	check("session space and world space are the same space (%s vs %s)" % [mob.global_position.round(), mob.position.round()],
+		mob.global_position.is_equal_approx(mob.position))
 
 	var reported := [Vector2.ZERO]
 	mob.damaged.connect(func(at: Vector2, amount: float, crit: bool) -> void: reported[0] = at)
@@ -1925,6 +1965,8 @@ func test_shop_prices_climb() -> void:
 # Clears the arena AND unequips the starting weapon, so an archetype test is
 # measuring only the archetype it drives by hand.
 func clear_field(s) -> void:
+	# Marks on the ground are enemies too, just not yet.
+	s.pending_spawns.clear()
 	for enemy in s.actors.get_children():
 		s.actors.remove_child(enemy)
 		enemy.queue_free()
@@ -2153,7 +2195,10 @@ func test_enemy_roster() -> void:
 
 	# bosses alternate
 	check("wave 5 and wave 10 are different bosses (%s / %s)" % [EnemyCatalog.boss(5).id, EnemyCatalog.boss(10).id], EnemyCatalog.boss(5).id != EnemyCatalog.boss(10).id)
-	check("the ladder wraps rather than running out", EnemyCatalog.boss(15).id == EnemyCatalog.boss(5).id)
+	var ladder := {}
+	for wave in [5, 10, 15, 20]: ladder[EnemyCatalog.boss(wave).id] = true
+	check("every boss wave has a boss of its own (%d)" % ladder.size(), ladder.size() == 4)
+	check("the ladder wraps rather than running out", EnemyCatalog.boss(25).id == EnemyCatalog.boss(5).id)
 	# and every enemy the spawner can pick has a real texture
 	var missing: Array[String] = []
 	for def in EnemyCatalog.all() + EnemyCatalog.bosses():
@@ -2208,4 +2253,289 @@ func test_weapon_classes() -> void:
 	var share := float(arcane) / maxf(1.0, float(total))
 	var natural := float(WeaponCatalog.of_kinds([]).filter(func(d): return "arcane" in d.get("classes", [])).size()) / float(WeaponCatalog.all().size())
 	check("the shop favours classes you hold (%.0f%% vs %.0f%% by chance)" % [share * 100.0, natural * 100.0], share > natural + 0.1)
+	game.free()
+
+# --- the overhaul --------------------------------------------------------------
+
+func test_arrivals_are_announced() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.spawn_timer = 0.0
+	s.spawn_enemies(0.01)
+	check("a spawn is a mark on the ground first (%d marks, %d bodies)" % [s.pending_spawns.size(), s.actors.get_child_count()],
+		s.pending_spawns.size() > 0 and s.actors.get_child_count() == 0)
+	var at: Vector2 = s.pending_spawns[0].at
+	check("clear of the player (%.0fpx)" % at.distance_to(s.player.position), at.distance_to(s.player.position) > 200.0)
+	s.tick_arrivals(Balance.SPAWN_TELEGRAPH + 0.01)
+	check("then it climbs out of that same spot", s.actors.get_child_count() > 0 and s.actors.get_child(0).position.is_equal_approx(at))
+	game.free()
+
+func test_the_outro() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.outro_length = 0.4
+	s.drop_pickup(s.player.position + Vector2(500, 0), 7, Pickup.KIND_MATERIAL)
+	var had: int = s.materials
+	s.round_time_left = 0.0
+	s.round_phase = "cleanup"
+	await step(2)
+	check("the last kill buys a beat before the shop (%s)" % s.round_phase, s.round_phase == "outro" and game.state == "playing")
+	for i in range(40):
+		s.tick(0.02)
+		await step(1)
+		if s.round_phase == "shop": break
+	check("then the shop opens", s.round_phase == "shop")
+	check("and nothing was left lying on the ground (%d -> %d)" % [had, s.materials], s.materials >= had + 7)
+	game.free()
+
+func test_the_rift_collapses() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	var mob = s.spawn_enemy(EnemyCatalog.get_enemy("husk"), s.player.position + Vector2(600, 0), false)
+	var boss = s.spawn_enemy(EnemyCatalog.boss(5), s.player.position + Vector2(-600, 0), true)
+	s.round_phase = "cleanup"
+	s.cleanup_time = 0.0
+	s.collapse(1.0)
+	check("stragglers get a moment first", mob.hp == mob.max_hp)
+	for i in range(40): s.collapse(0.5)
+	check("then the closing rift takes them", not is_instance_valid(mob) or not mob.alive)
+	check("but never a boss (%.0f/%.0f)" % [boss.hp, boss.max_hp], boss.hp == boss.max_hp)
+	game.free()
+
+func test_nothing_leaves_the_arena() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	for i in range(6): s.spawn_enemy(EnemyCatalog.get_enemy("runner"), Arena.BOUNDS.position + Vector2(20, 20), false)
+	for i in range(30):
+		for enemy in s.actors.get_children(): enemy.push(Vector2(-1, -1), 900.0)
+		await step(1)
+	var out := 0
+	for enemy in s.actors.get_children():
+		if not Arena.BOUNDS.has_point(enemy.position): out += 1
+	check("a crowd crushed into a corner stays in the arena (%d outside)" % out, out == 0 and s.actors.get_child_count() > 0)
+	game.free()
+
+# A line of enemies, each `gap` apart, that will not die or wander off.
+func line_up(s, count: int, first: float, gap: float) -> Array:
+	var row := []
+	for i in range(count):
+		var mob = s.spawn_enemy(EnemyCatalog.get_enemy("husk"), s.player.position + Vector2(first + gap * float(i), 0), false)
+		mob.max_hp = 100000.0
+		mob.hp = mob.max_hp
+		mob.speed = 0.0
+		row.append(mob)
+	return row
+
+func test_chain_lightning() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	var row := line_up(s, 5, 120.0, 90.0)
+	var coil := Weapon.new("tesla", 1)
+	s.arc_lightning(s.me, coil, row[0], Vector2.ZERO)
+	var hurt := 0
+	for mob in row:
+		if mob.hp < mob.max_hp: hurt += 1
+	var links: int = int(coil.def().jumps) + 1
+	check("lightning jumps from body to body (%d hit)" % hurt, hurt == mini(links, row.size()))
+	check("and weakens on the way", row[0].max_hp - row[0].hp >= (row[1].max_hp - row[1].hp) * 0.5)
+	game.free()
+
+func test_blast_and_burn() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	var row := line_up(s, 2, 200.0, 60.0)
+	s.fire_shots(s.me, Weapon.new("launcher", 1), row[0], 600.0)
+	await step(40)
+	check("a rocket hurts the one standing next to its target (%.0f)" % (row[1].max_hp - row[1].hp), row[1].hp < row[1].max_hp)
+	clear_field(s)
+	row = line_up(s, 1, 90.0, 0.0)
+	s.fire_shots(s.me, Weapon.new("flamer", 1), row[0], 200.0)
+	await step(20)
+	var after: float = row[0].hp
+	check("a flame lands", after < row[0].max_hp)
+	await step(40)
+	check("and goes on burning (%.1f more)" % (after - row[0].hp), row[0].hp < after)
+	game.free()
+
+func test_disc_comes_back() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	var row := line_up(s, 1, 150.0, 0.0)
+	s.fire_shots(s.me, Weapon.new("disc", 1), row[0], 300.0)
+	var disc = s.shots.get_child(0)
+	var furthest := 0.0
+	var last := 0.0
+	for i in range(150):
+		await step(1)
+		if not is_instance_valid(disc): break
+		last = disc.position.distance_to(s.player.position)
+		furthest = maxf(furthest, last)
+	check("the disc goes out (%.0fpx)" % furthest, furthest > 200.0)
+	check("and comes back to the hand (%.0fpx)" % last, last < furthest * 0.5 and not is_instance_valid(disc))
+	game.free()
+
+func test_new_items() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	var plain: float = s.stats.cooldown_multiplier()
+	s.add_item("rift_battery")
+	check("a rift battery shortens cooldowns (%.2f)" % s.stats.cooldown_multiplier(), s.stats.cooldown_multiplier() < plain)
+	s.rift_nova()
+	check("the nova really comes back sooner (%.1fs)" % s.nova_cooldown, s.nova_cooldown < Balance.NOVA_COOLDOWN and s.nova_cooldown > 0.0)
+	s.add_item("ember_heart")
+	clear_field(s)
+	var row := line_up(s, 1, 70.0, 0.0)
+	s.swing_melee(s.me, Weapon.new("blade", 1), row[0], 150.0)
+	check("an ember heart sets what it hits alight", row[0].burn_timer > 0.0)
+	# Four a second is four a second, whatever the bullet that carried it does.
+	row[0].burn_timer = 0.0
+	s.fire_shots(s.me, Weapon.new("rifle", 1), row[0], 300.0)
+	await step(20)
+	check("a bullet carries the same burn, not a multiple of itself (%.1f/s)" % row[0].burn_rate,
+		row[0].burn_timer > 0.0 and is_equal_approx(row[0].burn_rate, s.stats.burn_per_second()))
+	s.add_item("spike_shell")
+	row[0].burn_timer = 0.0
+	var before: float = row[0].hp
+	s.on_player_hit(s.me)
+	check("spikes answer a hit (%.0f)" % (before - row[0].hp), row[0].hp < before)
+	for i in range(5): s.add_item("twin_chamber")
+	for shot in s.shots.get_children(): shot.free()
+	s.fire_shots(s.me, Weapon.new("pistol", 1), row[0], 300.0)
+	check("a full twin chamber always fires one more (%d)" % s.shots.get_child_count(), s.shots.get_child_count() == 2)
+	var top: float = s.stats.get_stat("max_hp")
+	s.add_item("glass_heart")
+	check("a glass heart costs health (%.0f -> %.0f)" % [top, s.stats.get_stat("max_hp")], s.stats.get_stat("max_hp") < top)
+	Engine.time_scale = 1.0
+	game.free()
+
+func test_dash_is_untouchable() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.stats.set_stat("dodge", 0.0)
+	var hp: float = s.player.hp
+	s.dash()
+	s.player.hurt(30.0)
+	check("nothing lands during a dash", s.player.hp == hp)
+	s.player.dash_time = 0.0
+	s.player.hurt(30.0)
+	check("and it does afterwards", s.player.hp < hp)
+	Engine.time_scale = 1.0
+	game.free()
+
+func test_nova_clears_the_air() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.on_enemy_shot(s.player.position + Vector2(120, 0), Vector2.LEFT, 5.0, 10.0)
+	s.on_enemy_shot(s.player.position + Vector2(Balance.NOVA_RADIUS + 200.0, 0), Vector2.LEFT, 5.0, 10.0)
+	s.rift_nova()
+	await step(2)
+	check("a nova swats the bullets around it and no others (%d left)" % s.shots.get_child_count(), s.shots.get_child_count() == 1)
+	Engine.time_scale = 1.0
+	game.free()
+
+func test_new_enemies() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.player.hp = 100000.0
+	var spitter = s.spawn_enemy(EnemyCatalog.get_enemy("spitter"), s.player.position + Vector2(300, 0), false)
+	for i in range(400):
+		await step(1)
+		if not s.pending_blasts.is_empty(): break
+	check("a spitter lobs at the ground, with warning (%d)" % s.pending_blasts.size(), not s.pending_blasts.is_empty() and float(s.pending_blasts[0].total) > 0.4)
+	clear_field(s)
+	var hurt = s.spawn_enemy(EnemyCatalog.get_enemy("brute"), s.player.position + Vector2(400, 0), false)
+	hurt.hp = hurt.max_hp * 0.4
+	var was: float = hurt.hp
+	s.on_enemy_heal(hurt.position, 200.0, 0.2)
+	check("a mender patches up its neighbours (%.0f -> %.0f)" % [was, hurt.hp], hurt.hp > was and hurt.hp <= hurt.max_hp)
+	game.free()
+
+func test_boss_riftlord() -> void: await boss_fight(5)
+func test_boss_voidcaller() -> void: await boss_fight(10)
+func test_boss_hollow_king() -> void: await boss_fight(15)
+func test_boss_riftmother() -> void: await boss_fight(20)
+
+# A boss left alone with the player: it has to actually do its patterns, and do
+# them without tripping over itself. Run at four times the speed with four times
+# the ticks, so every physics step is exactly the size it is in play.
+func boss_fight(wave: int) -> void:
+	var game = await fresh_game()
+	var s = game.session
+	clear_field(s)
+	s.spawn_timer = 9999.0
+	s.round_number = wave
+	# It hits for more than a starting survivor has, and a dead one pauses it all.
+	s.stats.set_stat("max_hp", 1000000.0)
+	s.player.hp = 1000000.0
+	var boss = s.spawn_enemy(EnemyCatalog.boss(wave), s.player.position + Vector2(420, 0), true)
+	var seen := {}
+	var threats := 0
+	Engine.physics_ticks_per_second = 240
+	for i in range(60 * 20):
+		if Engine.time_scale >= 1.0: Engine.time_scale = 4.0
+		await physics_frame
+		if not is_instance_valid(boss) or not boss.alive: break
+		threats = maxi(threats, s.shots.get_child_count() + s.pending_blasts.size())
+		if String(boss.pattern) != "": seen[boss.pattern] = true
+		if seen.size() >= 3 and threats > 0: break
+	Engine.physics_ticks_per_second = 60
+	Engine.time_scale = 1.0
+	check("%s uses more than one attack (%s)" % [EnemyCatalog.boss(wave).name, ", ".join(seen.keys())], seen.size() >= 2)
+	check("and they put something in the air (%d)" % threats, threats > 0)
+	game.free()
+
+func test_lobby_backs_out() -> void:
+	var game = await fresh_game()
+	game.state = "title"
+	game.open_lobby()
+	game.lobby.claim("kb")
+	game.lobby.claim("pad0")
+	game.lobby_verb("back", 1)
+	check("a seat can be given up", not bool(game.lobby.joined[1]) and game.state == "lobby")
+	check("and its device is free to join again", game.lobby.seat_of("pad0") == -1)
+	game.lobby_verb("back", 0)
+	check("the last one out closes the lobby (%s)" % game.state, game.state == "title" and not game.coop)
+	game.free()
+
+func test_armory_faces() -> void:
+	var game = await fresh_game()
+	game.state = "armory"
+	game.profile.data.unlocked_characters = [0, 1]
+	click(game, game.ui.face_rect(1).get_center())
+	check("clicking a face picks that survivor (%d)" % game.selected_character, game.selected_character == 1)
+	click(game, game.ui.face_rect(4).get_center())
+	check("a locked one stays locked (%d)" % game.selected_character, game.selected_character == 1)
+	var fits := true
+	for i in range(GunCatalog.all().size()):
+		if not Rect2(Vector2.ZERO, GameUI.SCREEN).encloses(game.ui.gun_rect(i)): fits = false
+	check("every starting weapon is on screen", fits)
+	game.free()
+
+# A typo in a draw call is a runtime error nobody sees until they open the
+# screen, so open all of them.
+func test_every_screen_draws() -> void:
+	var game = await fresh_game()
+	var s = game.session
+	for id in ["ember_heart", "twin_chamber", "scrap_plate", "scrap_plate"]: s.add_item(id)
+	s.shop.roll(s.rng, 5, 0.0)
+	var drawn := 0
+	for screen in ["title", "lobby", "armory", "awards", "controls", "settings", "playing", "shop", "paused", "confirm_quit", "settings_pause", "game_over", "victory"]:
+		game.state = screen
+		await step(3)
+		if game.ui.seen_state == screen: drawn += 1
+	s.me.upgrades = UpgradeCatalog.roll_choices(s.rng, 5, 0.0)
+	game.state = "level_up"
+	await step(3)
+	check("every screen opens (%d)" % drawn, drawn == 13 and game.state == "level_up")
 	game.free()

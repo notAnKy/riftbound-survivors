@@ -8,25 +8,27 @@ gone. What is left of the old shape is the state machine and the menu drawing.
 
 - `main.gd`: application state, input routing, and the tree pause.
 - `Main.tscn`: the only autoloaded scene. Session, audio and UI hang off it.
-- `scenes/Arena.tscn`: tiled floor, wall bodies, decorative trim.
+- `scenes/Arena.tscn`: ground, sky, wall bodies, props.
 - `scenes/actors/`: `Player`, `Enemy`, `Projectile`, `Pickup`.
-- `scripts/game/game_session.gd`: wave clock, spawning, weapons, wiring.
+- `scripts/game/game_session.gd`: wave clock, spawning, weapons, camera, wiring.
 - `scripts/game/weapon.gd`: one equipped weapon; every number comes from Stats.
 - `scripts/game/shop.gd`: the between-wave board, pure data and testable alone.
-- `scripts/game/arena.gd` / `arena_trim.gd`: bounds, walls, border and rifts.
-- `scripts/actors/`: one script per actor scene.
-- `scripts/ui/game_ui.gd`: menus, HUD, upgrade overlay.
+- `scripts/game/arena.gd`: bounds, walls, biomes and scatter.
+- `scripts/game/survivor.gd`: one player's half of a run; a session holds one or two.
+- `scripts/game/lobby.gd`: the co-op join screen: who is in, and what they picked.
+- `scripts/actors/`: one script per actor scene, plus `actor_rig.gd` (how a body
+  moves) and `weapon_rack.gd` (the guns floating round the player).
+- `scripts/fx/`: `fx.gd` (every burst, by name), `particle_field.gd` (one batch of
+  particles), `field_marks.gd` (warnings on the ground), `post_fx.gd` (screen).
+- `scripts/ui/`: see Interface below.
 - `scripts/data/`: gun, character, upgrade, enemy, weapon and item catalogs,
   plus `stats.gd` (the character sheet) and `balance.gd` (the curve).
-- `scripts/lib/layers.gd`: physics layer bits.
-- `scripts/lib/gamepad.gd`: pad bindings, brand detection and button glyphs.
-- `scripts/lib/controls.gd`: per-device movement actions, for two on one machine.
-- `scripts/game/survivor.gd`: one player's half of a run; a session holds one or two.
-- `scripts/game/lobby.gd`: the co-op join screen — who is in, and what they picked.
-- `scripts/lib/gamepad.gd`: pad bindings, brand detection and button glyphs.
+- `scripts/lib/`: physics layer bits, pad bindings and glyphs, per-device
+  movement for two on one machine, fonts.
 - `scripts/save/profile_manager.gd`: persistent coins and unlocks.
-- `assets/sprites/`: the sprites the game loads, cut from the Kenney pack in
-  `assets/kenney/`.
+- `shaders/`: ground, sky, portal, particles, hit flash, grass sway, post.
+- `assets/`: art written by `tests/draw_actors.gd` and `tests/draw_icons.gd`.
+  Edit the script and re-run it; never the PNG.
 - `tests/`: headless harnesses, see below.
 
 ## How the pieces move
@@ -86,10 +88,23 @@ comes from a helper (`menu_button_rect`, `card_rect`, `slot_rect`, ...) that
 `menu_action_at` hit-tests against the same helper. Nothing in the UI should
 carry a raw 1920 or 1080.
 
-**`Arena.BOUNDS` is the one source of arena size.** The floor sprite is
-stretched to it in `arena.gd::_ready` rather than in the `.tscn`, because a
-`region_rect` authored in the scene silently kept covering the old rectangle
-when the arena grew and left most of the field bare.
+### Interface
+
+The UI is immediate-mode: one node, redrawn every frame. It is four scripts in
+an inheritance chain, each knowing only about the ones before it:
+
+- `ui_canvas.gd`: palette, type, easing, panels, meters. Knows nothing of the game.
+- `ui_layout.gd`: every rectangle, and `menu_action_at`, which hit-tests them.
+- `hud.gd`: what is on screen during a fight.
+- `game_ui.gd`: every other screen.
+
+`title_stage.gd` is the scene behind the menus. **Orbitron slashes its zero**,
+which reads as an 8 at a glance, so headings go through `lettering()`.
+
+**`Arena.BOUNDS` is the one source of arena size.** The arena is bigger
+than the screen and a camera follows whoever is alive. Bodies are also clamped
+to it after `move_and_slide`: two of them resolving an overlap in a corner will
+push each other clean through a wall.
 
 ## The run loop
 
@@ -128,6 +143,15 @@ falloff by distance. The ring is a separate `NovaBlast` node rather than
 something drawn inside the session, so the visual can outlive the single frame
 the damage lands on -- which is the whole difference between reading as an
 attack and reading as a silent stat tick.
+
+**Nothing appears without warning.** `spawn_enemies` only queues a mark on the
+ground; `tick_arrivals` turns it into a body `SPAWN_TELEGRAPH` later. A queued
+mark holds the wave open just as a live enemy does.
+
+**When the clock runs out, stragglers do not get to stall the shop.** After
+`COLLAPSE_AFTER` seconds the closing rift takes a share of their full health on
+every tick. Bosses are exempt. Then `outro` holds for a beat while the loot
+flies in, and only after that does the shop open.
 
 ### Economy and healing
 
@@ -200,6 +224,7 @@ being the same thing with different numbers:
 | `homing` | same, but the shot steers after the target it was fired at |
 | `melee` | no projectile: sweeps an arc, damages and knocks back everything inside it |
 | `orbital` | a shard circling the player, grinding whatever it passes over |
+| `chain` | no projectile: lightning that jumps from body to body |
 
 `fire()` dispatches on it. An **orbital never waits for a target** -- it is
 handled before the cooldown check in `fire_weapons`, because it is always out
@@ -222,27 +247,22 @@ own target inside its own reach**, so a short-range shotgun and a long rifle
 behave differently on the same frame instead of sharing one timer.
 
 Weapons are authored once at tier 1 and scaled: tier multiplies damage by
-`TIER_DAMAGE` and shortens the cooldown by `TIER_COOLDOWN`. **Three of the same
-weapon at the same tier merge into one of the next tier**, which is why a full
-rack does not block a purchase that would combine -- see `would_combine`.
+`TIER_DAMAGE` and shortens the cooldown by `TIER_COOLDOWN`. **Two of the same
+weapon at the same tier combine into one of the next**, and only when the player
+asks for it.
+
+A ranged weapon can also carry `blast` (it explodes), `burn` (a share of the
+shot's damage, over time) or `returns` (it comes back). Burn from items is
+separate and absolute, so an ember heart does not multiply with a flamethrower.
 
 Projectile lifetime is derived from reach rather than authored, so the range
 printed on a shop card is the range actually fired, Range stat included.
 
 ## Icons
 
-Weapon and item icons come from **game-icons.net** (CC BY 3.0, credited per
-artist in `assets/ATTRIBUTION.md`) via `scripts/ui/icons.gd`.
-The UI is immediate-mode anyway, the Kenney pack has no inventory art, and a
-drawn glyph takes each weapon's colour for free and stays sharp at any size.
-Every shape is authored in a -1..1 box and multiplied by a `size`, so one
-definition serves the shop card, the weapon rack, the HUD chip and the run
-summary.
-
-**`draw_colored_polygon` needs a *simple* polygon.** Concave is fine,
-self-intersecting is not: the lance icon's spear head wound back across itself
-and every draw printed `Invalid polygon data, triangulation failed`. Split a
-shape like that into triangles rather than trying to trace it in one loop.
+Weapon and item icons are PNGs drawn by `tests/draw_icons.gd` and loaded through
+`scripts/ui/icons.gd`. **Weapons point +X**, because the rack turns each one to
+`weapon.aim`; an icon drawn any other way fires backwards.
 
 ## Audio
 
@@ -279,9 +299,8 @@ Three things sell a hit, and each is deliberately cheap:
   `DamageNumber` carries no collision shape so the physics server has no
   objection, and deferring made the `MAX_NUMBERS` cap read a stale child count
   and let every hit through.
-- **Screen shake** offsets `GameSession.position`, which carries the arena and
-  every actor but not the HUD -- that lives on a sibling node and has to stay
-  still. It decays in `_process`, so it keeps moving between wave ticks.
+- **Screen shake** moves the camera, never the world, so physics and the HUD do
+  not know it happened. It decays in `_process`, between wave ticks.
 - **Hit stop** drops `Engine.time_scale` for a few tens of milliseconds on a
   boss death or a nova. **It is restored in `main.gd`, not the session**,
   because the controller keeps processing while the tree is paused: pausing
@@ -289,10 +308,17 @@ Three things sell a hit, and each is deliberately cheap:
   left running to undo it. The deadline is real time (`Time.get_ticks_msec`),
   since scaled delta would stretch with the effect.
 
-**Weapons are drawn orbiting the player**, each turned toward its own target
-and flashing when it fires. The rack is drawn in `Player._draw`, which renders
-*before* the `Sprite2D` child, so the weapons sit behind the character instead
-of covering it. `Weapon.aim` and `Weapon.flash` exist purely for this.
+**`ActorRig` animates everything without animation frames.** A body is a sprite,
+a face that slides toward what it is looking at and blinks, and two feet. Squash,
+lean, hop and recoil are springs on top of that.
+
+**Particles are not nodes.** `Fx` writes into three `ParticleField` multimeshes
+(decals, chunks, sparks), so a death costs array writes rather than a scene. All
+of it goes through `many()`, which is what the quality setting turns down.
+
+**Bright means above 1.0.** The viewport is HDR and glow only picks up what is
+over the threshold, so an effect blooms because its colour says so. Keep big
+shapes under it: an explosion that whites out hides the thing that kills you.
 
 **Elites** are any enemy with every dimension scaled at once -- health, size,
 speed, material value -- and a gold ring drawn round them. No separate art, no
@@ -332,18 +358,13 @@ the shape straight out of `Enemy.tscn` would resize every other enemy too.
 
 ## Sprites
 
-The Kenney top-down characters are drawn **facing +X**, so `rotation` is just
-the angle to the target and no offset is needed. Only the `Sprite2D` child
-rotates, never the body, which keeps each enemy health bar upright.
-
-The floor is one `Sprite2D` with `texture_repeat` and an oversized
-`region_rect`, not a TileMap: a single seamless 64px tile covers the arena. It
-is modulated dark so the panel pattern stays behind the actors rather than
-competing with them.
+Everything stands upright and faces the viewer; a body flips rather than turns.
+The ground is one quad with a shader, coloured per biome, and what dies leaves a
+splat on it for a while.
 
 ## Tests
 
-Both are headless Godot scripts, run from the project root:
+Run from the project root:
 
 - `tests/integration_test.gd` boots the real scene and asserts against it:
   spawning inside the walls, crowd separation, walls containing the player
@@ -362,6 +383,8 @@ Both are headless Godot scripts, run from the project root:
 
 ```
 godot --headless --script res://tests/integration_test.gd
+godot --headless --script res://tests/integration_test.gd -- 0/4      # a quarter of it
+godot --headless --script res://tests/integration_test.gd -- test_nova  # one test
 godot --script res://tests/screenshot.gd -- <output_dir>
 ```
 

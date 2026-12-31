@@ -1,10 +1,13 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/game/game_session.gd" id="2_session"]
 [ext_resource type="Script" path="res://scripts/audio/audio_sfx.gd" id="3_audio"]
 [ext_resource type="Script" path="res://scripts/ui/game_ui.gd" id="4_ui"]
 [ext_resource type="PackedScene" path="res://scenes/Arena.tscn" id="5_arena"]
+[ext_resource type="Script" path="res://scripts/fx/post_fx.gd" id="6_post"]
+[ext_resource type="Script" path="res://scripts/fx/fx.gd" id="7_fx"]
+[ext_resource type="Script" path="res://scripts/fx/field_marks.gd" id="8_marks"]
 
 [node name="RiftboundSurvivors" type="Node2D"]
 script = ExtResource("1_main")
@@ -12,18 +15,47 @@ script = ExtResource("1_main")
 [node name="AudioSfx" type="Node" parent="."]
 script = ExtResource("3_audio")
 
+[node name="PostFx" type="CanvasLayer" parent="."]
+script = ExtResource("6_post")
+
 [node name="GameSession" type="Node2D" parent="."]
+y_sort_enabled = true
 script = ExtResource("2_session")
 
 [node name="Arena" parent="GameSession" instance=ExtResource("5_arena")]
 
-[node name="Actors" type="Node2D" parent="GameSession"]
-
-[node name="Shots" type="Node2D" parent="GameSession"]
+[node name="Marks" type="Node2D" parent="GameSession"]
+z_index = -8
+script = ExtResource("8_marks")
 
 [node name="Pickups" type="Node2D" parent="GameSession"]
+z_index = -5
+
+[node name="Actors" type="Node2D" parent="GameSession"]
+y_sort_enabled = true
+
+[node name="Shots" type="Node2D" parent="GameSession"]
+z_index = 5
+
+[node name="Air" type="Node2D" parent="GameSession"]
+z_index = 7
+script = ExtResource("8_marks")
+airborne = true
+
+[node name="Fx" type="Node2D" parent="GameSession"]
+script = ExtResource("7_fx")
 
 [node name="Numbers" type="Node2D" parent="GameSession"]
+z_index = 10
 
-[node name="GameUI" type="Node2D" parent="."]
+[node name="Camera" type="Camera2D" parent="GameSession"]
+position = Vector2(1200, 720)
+ignore_rotation = false
+process_callback = 0
+position_smoothing_enabled = false
+
+[node name="UILayer" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="GameUI" type="Node2D" parent="UILayer"]
 script = ExtResource("4_ui")

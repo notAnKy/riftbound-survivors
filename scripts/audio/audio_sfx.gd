@@ -61,6 +61,7 @@ var next_allowed: Dictionary = {}
 var volume := 0.7
 var music_volume := 0.45
 var music: AudioStreamPlayer
+var filter: AudioEffectLowPassFilter = null
 var current_track := ""
 var banks: Dictionary = {}
 var voices: Array[AudioStreamPlayer] = []
@@ -74,6 +75,14 @@ func _ready() -> void:
 		add_child(player)
 		voices.append(player)
 	music = AudioStreamPlayer.new()
+	if AudioServer.get_bus_index("Music") < 0:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(AudioServer.bus_count - 1, "Music")
+		var low := AudioEffectLowPassFilter.new()
+		low.cutoff_hz = 20000.0
+		AudioServer.add_bus_effect(AudioServer.bus_count - 1, low)
+	filter = AudioServer.get_bus_effect(AudioServer.get_bus_index("Music"), 0) as AudioEffectLowPassFilter
+	music.bus = "Music"
 	add_child(music)
 	# MP3 loop points are set on the stream, but a finished signal is a cheap
 	# belt-and-braces restart if a decoder ever drops the loop.
@@ -104,7 +113,7 @@ func find_stream(stem: String) -> AudioStream:
 # `gain` is a trim on top of that sound's entry in MIX, for the cases where the
 # same sound genuinely wants two levels -- a fast weapon against a slow one.
 # `jitter` detunes each shot a little so repeats do not phase into one flat tone.
-func play(name: String, gain: float = 0.0, jitter: float = 0.07) -> void:
+func play(name: String, gain: float = 0.0, jitter: float = 0.07, pitch: float = 1.0) -> void:
 	if not enabled or voices.is_empty(): return
 	var bank: Array = banks.get(name, [])
 	if bank.is_empty(): return
@@ -118,9 +127,14 @@ func play(name: String, gain: float = 0.0, jitter: float = 0.07) -> void:
 	var player: AudioStreamPlayer = voices[next_voice]
 	next_voice = (next_voice + 1) % voices.size()
 	player.stream = bank[rng.randi_range(0, bank.size() - 1)]
-	player.pitch_scale = 1.0 + rng.randf_range(-jitter, jitter)
+	player.pitch_scale = pitch + rng.randf_range(-jitter, jitter)
 	player.volume_db = linear_to_db(clampf(volume, 0.001, 1.0)) + float(MIX.get(name, -6.0)) + gain
 	player.play()
+
+# Menus over a run hear the fight through a wall: same track, top end gone.
+func muffle(on: bool, delta: float) -> void:
+	if filter == null: return
+	filter.cutoff_hz = lerpf(filter.cutoff_hz, 620.0 if on else 20000.0, 1.0 - exp(-delta * 9.0))
 
 # Switching to the track already playing is a no-op, so this is safe to call
 # every frame from the state machine.

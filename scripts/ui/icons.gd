@@ -2,21 +2,12 @@ class_name Icons
 extends RefCounted
 
 # Weapon and item icons, drawn by `tests/draw_icons.gd` in the same heavy-outline
-# style as the actors so the shop and the arena look like one game.
-#
-# They used to be white game-icons.net glyphs tinted through `modulate`, so one
-# asset covered every rarity colour. The art is full colour now and the tint is
-# gone: a shop card already states rarity in its border and its title, and
-# saying it a third time through the icon cost the art all of its colour. The
-# `color` argument survives for the missing-icon fallback, which still has to
-# draw *something* and has no art to take a colour from.
-#
-# Imported at svg/scale = 0.25, so a 512px source rasterises to 128px -- still
-# far more than the ~30px an icon is ever drawn at, without holding a megabyte
-# of texture per glyph.
-
-const WEAPON_PATH := "res://assets/icons/w_%s.svg"
-const ITEM_PATH := "res://assets/icons/i_%s.svg"
+# style as the actors so the shop and the arena look like one game. Full colour,
+# so nothing is tinted: the `color` argument is only for the missing-icon
+# fallback, which has to draw *something* and has no art to take a colour from.
+const WEAPON_PATH := "res://assets/icons/w_%s.png"
+const ITEM_PATH := "res://assets/icons/i_%s.png"
+const HUD_PATH := "res://assets/icons/g_%s.png"
 
 # load() caches internally, but this avoids the path lookup on every draw, and
 # an icon is drawn many times per frame across the shop, rack and HUD.
@@ -36,20 +27,14 @@ const STAT_ICON := {
 	"lifesteal": "leech_rune", "harvesting": "salvage_rig", "luck": "lucky_coin",
 	"dodge": "ghost_step", "hp_regen": "repair_field",
 	"knockback": "impact_core", "slow": "cryo_round",
+	"cooldowns": "rift_battery", "multishot": "twin_chamber", "burn": "ember_heart", "thorns": "spike_shell",
 }
 
-# Items that borrow another item's glyph, for the same reason the stat grants
-# do: the art already says the right thing, and a second near-identical medical
-# icon would only make the shop harder to read at a glance.
-const ITEM_ALIAS := {
-	"vital_spring": "repair_field",
-	"field_medic": "ration_pack",
-}
-
-# The one place an item id turns into a path, so an alias cannot be honoured in
-# the drawing and missed by anything else that asks whether the art exists.
 static func item_path(id: String) -> String:
-	return ITEM_PATH % String(ITEM_ALIAS.get(id, id))
+	return ITEM_PATH % id
+
+static func hud(canvas: CanvasItem, id: String, at: Vector2, size: float) -> void:
+	draw_icon(canvas, HUD_PATH % id, at, size, Color.WHITE)
 
 static func stat(canvas: CanvasItem, stat_name: String, at: Vector2, size: float, color: Color) -> void:
 	item(canvas, String(STAT_ICON.get(stat_name, "focus_lens")), at, size, color)

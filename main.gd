@@ -33,7 +33,8 @@ const ROW_STATES := ["shop", "level_up"]
 
 @onready var session: GameSession = $GameSession
 @onready var audio: AudioSfx = $AudioSfx
-@onready var ui: GameUI = $GameUI
+@onready var ui: GameUI = $UILayer/GameUI
+@onready var post: PostFx = $PostFx
 
 var selected_gun := 0
 var selected_character := 0
@@ -209,6 +210,11 @@ func _process(delta: float) -> void:
 		slider_dirty = false
 		profile.save_profile()
 	ui.queue_redraw()
+	# Anything drawn over a live run pushes the world back and out of focus.
+	var over := state in ["paused", "confirm_quit", "settings_pause", "level_up", "shop", "game_over", "victory"]
+	post.blur_goal = 1.0 if over else 0.0
+	post.dim_goal = {"level_up": 0.35, "shop": 0.62, "game_over": 0.55, "victory": 0.45}.get(state, 0.45) if over else 0.0
+	audio.muffle(state in ["paused", "confirm_quit", "settings_pause", "level_up"], delta)
 
 # --- menu navigation ---------------------------------------------------------
 
@@ -430,7 +436,8 @@ func back_out_of_lobby(at_seat: int) -> void:
 		return
 	if lobby.step_back(): return
 	lobby.joined[at_seat] = false
-	lobby.hold[at_seat] = 0.0
+	# The device has to let go of the seat too, or it can never hold to rejoin.
+	lobby.seat_device[at_seat] = ""
 	if lobby.count() == 0: leave_lobby()
 
 func leave_lobby() -> void:
@@ -440,7 +447,9 @@ func leave_lobby() -> void:
 func start_run(two_player: bool = false) -> void:
 	coop = two_player
 	if not profile.is_gun_unlocked(selected_gun):
-		if not profile.unlock_gun(selected_gun, int(GunCatalog.get_gun(selected_gun).cost)): return
+		if not profile.unlock_gun(selected_gun, int(GunCatalog.get_gun(selected_gun).cost)):
+			ui.toast("Not enough coins for %s" % String(GunCatalog.get_gun(selected_gun).name))
+			return
 	# Characters are earned now, not bought, so this refuses rather than silently
 	# starting a run as somebody the player has not unlocked.
 	if not profile.is_character_unlocked(selected_character): return
@@ -519,6 +528,11 @@ func handle_menu_action(action: String, at_seat: int = 0) -> void:
 		return
 	if action.begins_with("gun_"):
 		selected_gun = int(action.trim_prefix("gun_"))
+		return
+	if action.begins_with("face_"):
+		var pick := int(action.trim_prefix("face_"))
+		if profile.is_character_unlocked(pick): selected_character = pick
+		else: ui.toast("Not unlocked yet")
 		return
 	if action.begins_with("danger_"):
 		set_danger(int(action.trim_prefix("danger_")))
@@ -629,6 +643,9 @@ func apply_display() -> void:
 	session.number_cap = DisplaySettings.numbers_cap(quality)
 	session.shake_scale = DisplaySettings.shake_scale(quality)
 	Arena.prop_budget = DisplaySettings.prop_count(quality)
+	session.fx.amount = DisplaySettings.fx_amount(quality)
+	post.set_quality(quality)
+	session.arena.set_biome(maxi(0, session.arena.biome))
 
 func slider_value(action: String) -> float:
 	return audio.volume if action == "sfx" else audio.music_volume
@@ -727,7 +744,7 @@ const CONTROL_ROWS := [
 	{"label": "Select, buy, take", "verb": "confirm", "key": "Enter  /  Click"},
 	{"label": "Back, cancel", "verb": "back", "key": "Esc"},
 	{"label": "Pause the run", "verb": "pause", "key": "Esc"},
-	{"label": "Dash", "verb": "alt", "key": "Shift"},
+	{"label": "Dash", "verb": "alt", "key": "Shift  /  Space"},
 	{"label": "Rift nova", "verb": "special", "key": "E"},
 	{"label": "Pin an offer (shop)", "verb": "alt", "key": "L"},
 	{"label": "Reroll the shop", "verb": "special", "key": "R"},
@@ -965,7 +982,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif state == "controls":
 		if key.keycode == KEY_B: state = controls_from
 	elif state == "armory":
-		if key.keycode >= KEY_1 and key.keycode <= KEY_3: selected_gun = key.keycode - KEY_1
+		if key.keycode >= KEY_1 and key.keycode < KEY_1 + GunCatalog.all().size(): selected_gun = key.keycode - KEY_1
 		elif key.keycode == KEY_C: cycle_character(1)
 		elif key.keycode == KEY_X: cycle_character(-1)
 		elif key.keycode == KEY_B: state = "title"
@@ -989,5 +1006,5 @@ func _unhandled_input(event: InputEvent) -> void:
 		# physical A position, which is move-left. Dash on `keycode == KEY_Q`
 		# therefore fired every time that player walked left. A modifier key
 		# sits in the same physical place on every layout and cannot collide.
-		if key.keycode == KEY_SHIFT: session.dash(seat_for("kb"))
+		if key.keycode in [KEY_SHIFT, KEY_SPACE]: session.dash(seat_for("kb"))
 		elif key.keycode == KEY_E: session.rift_nova(seat_for("kb"))

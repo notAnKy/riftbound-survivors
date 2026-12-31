@@ -1,5 +1,6 @@
 extends SceneTree
 
+# Pass file names without .png, such as w_tesla or i_spike_shell.
 # Lays the icon set out at drawn size for review. Full colour now, so unlike the
 # old monochrome sheet this shows what actually ships.
 func _init() -> void:
@@ -13,10 +14,9 @@ func _init() -> void:
 	var sheet := Image.create(cell * cols, cell * rows, false, Image.FORMAT_RGBA8)
 	sheet.fill(Color(0.13, 0.15, 0.20, 1.0))
 	for i in range(ids.size()):
-		var f := FileAccess.open("res://assets/icons/%s.svg" % ids[i], FileAccess.READ)
-		if f == null: continue
-		var img := Image.new()
-		if img.load_svg_from_string(f.get_as_text(), 0.19) != OK: continue
+		var img := Image.load_from_file(ProjectSettings.globalize_path("res://assets/icons/%s.png" % ids[i]))
+		if img == null: continue
+		img.resize(98, 98, Image.INTERPOLATE_LANCZOS)
 		img.convert(Image.FORMAT_RGBA8)
 		var ox := (i % cols) * cell + (cell - img.get_width()) / 2
 		var oy := int(i / cols) * cell + (cell - img.get_height()) / 2

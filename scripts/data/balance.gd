@@ -4,11 +4,15 @@ extends RefCounted
 # Every tuning number the difficulty curve depends on, in one place so a
 # balance pass is an edit here rather than a hunt through the spawner.
 
+# World pixels per pace. Speeds and engagement ranges are written in paces; the
+# world is drawn at one scale and this is it.
+const PACE := 1.28
+
 # Enemy health at round N is (BASE + PER_ROUND * N) * type multiplier * curve.
-const ENEMY_HP_BASE := 15.0
+const ENEMY_HP_BASE := 9.0
 # Raised with the spawn rate cut: the crowd is roughly half the size it was, so
 # each body in it has to be worth more. See SPAWN_INTERVAL for the whole trade.
-const ENEMY_HP_PER_ROUND := 5.6
+const ENEMY_HP_PER_ROUND := 6.2
 
 # The curve compounds, so small changes here matter far more by round 10 than
 # anything else in this file. 1.30 made round 10 enemies roughly 1700hp.
@@ -53,7 +57,10 @@ const XP_GROWTH := 1.22
 const XP_FLAT := 3
 
 # Seconds between spawn batches, before the curve divides it down.
-const SPAWN_INTERVAL := 1.5
+const SPAWN_INTERVAL := 0.86
+# Its own, gentler curve. Riding on intensity() meant health and headcount both
+# compounded, so an opening busy enough to be fun became a wall by wave six.
+const SPAWN_GROWTH := 1.055
 # The floor binds from about wave 12 on, so it alone sets the late-game spawn
 # rate: at 0.16 with a batch of five that was 31 enemies a second and close to
 # two thousand in one wave, which is where the crowd ran away from any build
@@ -91,6 +98,18 @@ const SLOW_PER_POINT := 1.1
 const SLOW_MAX := 55.0
 const SLOW_TIME := 0.9
 
+# How long a mark sits on the ground before something climbs out of it.
+const SPAWN_TELEGRAPH := 0.75
+# The beat between the last kill of a wave and the shop, while everything still
+# on the ground flies in.
+const WAVE_OUTRO := 1.5
+# Once the clock is out, stragglers get this long before the closing rift starts
+# taking them apart: a share of their full health on every tick. Bosses are
+# exempt. Without it a late wave ended in minutes of hunting leftovers.
+const COLLAPSE_AFTER := 4.0
+const COLLAPSE_TICK := 0.5
+const COLLAPSE_BITE := 0.12
+
 const SPAWN_GATE_SECONDS := 7.0
 # How far either side of a gate an enemy can arrive, in radians.
 const SPAWN_GATE_SPREAD := 0.34
@@ -101,7 +120,7 @@ static func spawn_batch(round_number: int) -> int:
 	return mini(1 + int(round_number / SPAWN_BATCH_EVERY), SPAWN_BATCH_MAX)
 
 static func spawn_interval(round_number: int, danger: int) -> float:
-	return maxf(SPAWN_INTERVAL_MIN, SPAWN_INTERVAL / intensity(round_number) * danger_spawn(danger))
+	return maxf(SPAWN_INTERVAL_MIN, SPAWN_INTERVAL / pow(SPAWN_GROWTH, round_number - 1) * danger_spawn(danger))
 
 # Healing, in two halves that must not be confused.
 #
@@ -163,19 +182,7 @@ const REVIVE_HP := 0.5
 # gun is what kills it, so 26 damage arrived from a corpse nobody was looking at
 # with no visible cause at all. A fuse turns it into something to step out of
 # without making it free: standing on one still costs you.
-# How much bigger than its source pixels an actor is drawn. The Tiny Dungeon
-# sprites are 16px and were being rendered at 1:1 -- *smaller* than the 26px
-# collision diameter they carry, so the art understated its own hitbox, and the
-# scattered props are the same 16px and were exactly as visually loud as the
-# things that kill you. This is one number so the actors and the decoration can
-# never drift back into the same size again.
-# The file width every other sprite is measured against. The art is not all one
-# resolution -- the Kenney tiles are 48px files and the generated characters are
-# 32px -- so an actor's scale is derived from its own texture rather than being
-# a magic number per sprite, and new art of any size lands the right size.
-const SPRITE_BASE := 48.0
-const ACTOR_SCALE := 1.7
-const BLOAT_FUSE := 0.45
+const BLOAT_FUSE := 0.55
 const COOP_ENEMY_HP := 0.45
 const COOP_SPAWN := 0.35
 
@@ -239,18 +246,19 @@ const ELITE_SCALE := 1.35
 const ELITE_SPEED := 0.9
 const ELITE_MATERIALS := 4
 
-# Screen shake, in pixels of offset, and how fast it bleeds off.
-const SHAKE_MAX := 24.0
-const SHAKE_DECAY := 48.0
-const SHAKE_PLAYER_HIT := 5.0
-const SHAKE_KILL := 1.1
-const SHAKE_NOVA := 15.0
-const SHAKE_BOSS_DEATH := 22.0
+# Screen shake, in world pixels of offset, and how fast it bleeds off.
+const SHAKE_MAX := 26.0
+const SHAKE_DECAY := 46.0
+const SHAKE_PLAYER_HIT := 9.0
+const SHAKE_KILL := 1.4
+const SHAKE_NOVA := 16.0
+const SHAKE_BOSS_DEATH := 26.0
 
 # Hit stop, in seconds of real time.
 const HITSTOP_SCALE := 0.06
 const HITSTOP_NOVA := 0.05
-const HITSTOP_BOSS_DEATH := 0.12
+const HITSTOP_BOSS_DEATH := 0.35
+const HITSTOP_PLAYER_HIT := 0.045
 
 static func elite_chance(round_number: int) -> float:
 	if round_number < ELITE_FIRST_ROUND: return 0.0

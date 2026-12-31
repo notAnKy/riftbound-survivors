@@ -20,11 +20,23 @@ const MAX_NUMBERS := 60
 # multiplies fastest with the crowd, so they are the first thing a low preset
 # takes away.
 const MAX_WEAPONS := 6
+# How close the camera sits. Two players share one view, so it backs off to keep
+# both in frame.
+const ZOOM := 1.32
+const ZOOM_BOSS := 1.12
+const ZOOM_COOP_MIN := 0.80
+# How far past the walls the camera may look.
+const OVERSCAN := 150.0
 
 @onready var actors: Node2D = $Actors
 @onready var shots: Node2D = $Shots
 @onready var pickups: Node2D = $Pickups
 @onready var numbers: Node2D = $Numbers
+@onready var arena: Arena = $Arena
+@onready var fx: Fx = $Fx
+@onready var camera: Camera2D = $Camera
+@onready var marks: FieldMarks = $Marks
+@onready var air: FieldMarks = $Air
 
 # One entry in solo, two in co-op. Everything that used to be "the player" is a
 # field on one of these; the block of forwarding properties further down keeps
@@ -55,6 +67,21 @@ var gate_timer := 0.0
 # is deliberately not instant, so the damage has to outlive the enemy that
 # caused it and cannot simply ride the death signal any more.
 var pending_blasts: Array[Dictionary] = []
+# Enemies that have been rolled but are still a mark on the ground.
+var pending_spawns: Array[Dictionary] = []
+# The beat after the last kill. Zero skips it, which is what the suite does.
+var outro_length := Balance.WAVE_OUTRO
+var outro_left := 0.0
+# How long the wave has been over with things still standing.
+var cleanup_time := 0.0
+var collapse_tick := 0.0
+# What the HUD is announcing, and since when.
+var banner := ""
+var banner_note := ""
+var banner_age := 99.0
+# Pickups collected in quick succession climb a scale.
+var pickup_streak := 0
+var pickup_clock := 0.0
 var round_number := 1
 var round_duration := 40.0
 var round_length := 40.0
@@ -64,21 +91,17 @@ var selected_gun := 0
 var selected_character := 0
 var danger := 0
 var shake := 0.0
-# Where the session sits once it has been scaled so the oversized arena lands
-# exactly on Arena.VIEW. Actors, pickups and projectiles are all children and
-# come along with it; the HUD is a sibling and keeps its own coordinates.
-var view_origin := Vector2.ZERO
+# A shove in one direction on top of the shake, for things with a direction.
+var kick := Vector2.ZERO
+var zoom_now := ZOOM
+var post: PostFx = null
 var hitstop_until := 0
 var rng := RandomNumberGenerator.new()
 var audio: AudioSfx
 
-var rift_effects_enabled := true:
-	set(value):
-		rift_effects_enabled = value
-		var trim := get_node_or_null("Arena/Trim")
-		if trim != null:
-			trim.rift_effects_enabled = value
-			trim.queue_redraw()
+# The settings toggle for people who want a calmer screen: no camera shake, no
+# colour split, no ripples. The game itself is untouched.
+var rift_effects_enabled := true
 
 # --- seat 0, under its old name ----------------------------------------------
 #
@@ -182,33 +205,82 @@ func player_nodes() -> Array:
 
 func _ready() -> void:
 	rng.randomize()
-	fit_view()
 	audio = get_node("../AudioSfx") as AudioSfx
-	rift_effects_enabled = rift_effects_enabled
+	post = get_node("../PostFx") as PostFx
+	marks.session = self
+	air.session = self
+	fx.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	arena.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	snap_camera()
 
-# The arena is larger than the screen in world units, so the session is scaled
-# down until it lands on Arena.VIEW.
-func fit_view() -> void:
-	var k := Arena.VIEW.size.x / Arena.BOUNDS.size.x
-	scale = Vector2(k, k)
-	view_origin = Arena.VIEW.position - Arena.BOUNDS.position * k
-	position = view_origin
-
-# Shake offsets the whole session node, which carries the arena and every
-# actor but not the HUD -- that lives on a sibling and has to stay still.
 func add_shake(amount: float) -> void:
+	if not rift_effects_enabled: return
 	shake = minf(shake + amount * shake_scale, Balance.SHAKE_MAX)
+
+func shove_camera(direction: Vector2, amount: float) -> void:
+	if not rift_effects_enabled: return
+	kick = (kick + direction * amount * shake_scale).limit_length(16.0)
 
 func hit_stop(seconds: float) -> void:
 	hitstop_until = Time.get_ticks_msec() + int(seconds * 1000.0)
 	Engine.time_scale = Balance.HITSTOP_SCALE
 
+# A world point in the design resolution the UI and the post pass speak.
+func on_screen(at: Vector2) -> Vector2:
+	return get_viewport().get_canvas_transform() * at
+
+func announce(text: String, note: String = "") -> void:
+	banner = text
+	banner_note = note
+	banner_age = 0.0
+
 func _process(delta: float) -> void:
-	if shake > 0.0:
-		shake = maxf(0.0, shake - Balance.SHAKE_DECAY * delta)
-		position = view_origin + Vector2(randf_range(-shake, shake), randf_range(-shake, shake))
-	elif position != view_origin:
-		position = view_origin
+	shake = maxf(0.0, shake - Balance.SHAKE_DECAY * delta)
+	kick = kick.lerp(Vector2.ZERO, 1.0 - exp(-delta * 13.0))
+	camera.offset = kick + Vector2(randf_range(-shake, shake), randf_range(-shake, shake))
+	banner_age += delta
+	arena.track(camera.get_screen_center_position())
+	if post != null:
+		var weakest := 1.0
+		for who in living(): weakest = minf(weakest, who.player.hp / who.player.max_hp)
+		post.low = move_toward(post.low, clampf((0.34 - weakest) / 0.34, 0.0, 1.0) if round_phase != "won" else 0.0, delta * 2.0)
+	# Something always drifting through the air near the camera.
+	if randf() < delta * 7.0 * fx.amount:
+		var view := Vector2(1920, 1080) / zoom_now * 0.6
+		fx.mote(camera.position + Vector2(randf_range(-view.x, view.x), randf_range(-view.y, view.y)), arena.look().mote)
+
+func _physics_process(delta: float) -> void:
+	follow(1.0 - exp(-delta * 7.5), 1.0 - exp(-delta * 3.0))
+
+# Where the camera wants to be: on the player, leaning the way they are moving,
+# or between two of them and far enough back to hold both.
+func follow(pull: float, zoom_pull: float) -> void:
+	var live := living()
+	if live.is_empty(): return
+	var box := Rect2(live[0].player.position, Vector2.ZERO)
+	var lead := Vector2.ZERO
+	for who in live:
+		box = box.expand(who.player.position)
+		lead += who.player.velocity * 0.16
+	var wanted := ZOOM_BOSS if boss_alive() else ZOOM
+	if live.size() > 1:
+		wanted = clampf(minf(1920.0 / (box.size.x + 760.0), 1080.0 / (box.size.y + 520.0)), ZOOM_COOP_MIN, 1.15)
+	zoom_now = lerpf(zoom_now, wanted, zoom_pull)
+	camera.zoom = Vector2.ONE * zoom_now
+	var goal := box.get_center() + lead / float(live.size())
+	var half := Vector2(1920, 1080) * 0.5 / zoom_now
+	var limits := Arena.BOUNDS.grow(OVERSCAN)
+	goal.x = clampf(goal.x, limits.position.x + half.x, limits.end.x - half.x) if limits.size.x > half.x * 2.0 else limits.get_center().x
+	goal.y = clampf(goal.y, limits.position.y + half.y, limits.end.y - half.y) if limits.size.y > half.y * 2.0 else limits.get_center().y
+	camera.position = camera.position.lerp(goal, pull)
+
+func snap_camera() -> void:
+	shake = 0.0
+	kick = Vector2.ZERO
+	if living().is_empty(): camera.position = Arena.BOUNDS.get_center()
+	else: follow(1.0, 1.0)
+	camera.offset = Vector2.ZERO
+	camera.reset_physics_interpolation()
 
 # Devices the lobby assigned, in seat order. Empty for solo, which reads them
 # all anyway.
@@ -221,7 +293,7 @@ func reset_run() -> void:
 			child.queue_free()
 	for old in survivors:
 		if is_instance_valid(old.player):
-			remove_child(old.player)
+			old.player.get_parent().remove_child(old.player)
 			old.player.queue_free()
 	var fresh: Array[Survivor] = []
 	survivors = fresh
@@ -234,12 +306,17 @@ func reset_run() -> void:
 	bosses_killed = 0
 	boss = null
 	pending_blasts.clear()
+	pending_spawns.clear()
+	fx.clear()
+	if post != null: post.clear()
 	round_number = 1
 	round_length = round_duration
 	round_time_left = round_length
 	round_phase = "combat"
-	shake = 0.0
-	position = view_origin
+	outro_left = 0.0
+	arena.set_biome(0)
+	announce("WAVE 1", String(arena.look().name))
+	snap_camera()
 
 # One seat's body and starting kit. Both seats take the armory's character and
 # weapon: picking one each would need a second armory screen, and that is not
@@ -277,7 +354,11 @@ func build_survivor(index: int, count: int) -> Survivor:
 	who.player.position = Arena.BOUNDS.get_center() + apart
 	add_child(who.player)
 	who.player.died.connect(on_survivor_died.bind(who))
-	who.player.was_hit.connect(on_player_hit)
+	who.player.was_hit.connect(on_player_hit.bind(who))
+	who.player.evaded.connect(func() -> void: float_text(who.player.position, "DODGE", Color("8fe9ff")))
+	who.player.healed.connect(on_player_healed.bind(who))
+	who.player.dashing.connect(func(at: Vector2) -> void: fx.dash_trail(at, who.player.last_move.angle() + PI, CharacterCatalog.get_character(who.character).color))
+	who.player.footstep.connect(func(at: Vector2) -> void: fx.dust(at))
 	(who.player.get_node("Magnet") as Area2D).area_entered.connect(on_magnet_touched.bind(who))
 	who.player.hp = who.player.max_hp
 	who.player.weapons = who.weapons
@@ -289,6 +370,11 @@ func build_survivor(index: int, count: int) -> Survivor:
 # standing, and holding out alone to the end of a wave is worth playing for.
 func on_survivor_died(who: Survivor) -> void:
 	who.downed = true
+	var rig: ActorRig = who.player.rig
+	var colour: Color = CharacterCatalog.get_character(who.character).color
+	fx.death(who.player.position, PI * 0.5, colour, 34.0, rig.body, rig.size, rig.facing < 0.0)
+	fx.explosion(who.player.position, colour, 120.0)
+	add_shake(20.0)
 	who.player.set_downed(true)
 	if living().is_empty(): run_ended.emit()
 
@@ -299,11 +385,55 @@ func revive(who: Survivor) -> void:
 	# play is to throw yourself at the crowd and wait for the round to tick over.
 	who.player.hp = who.player.max_hp * Balance.REVIVE_HP
 	who.player.position = Arena.BOUNDS.get_center()
+	who.player.reset_physics_interpolation()
+	fx.level_up(who.player.position)
 	audio.play("heal", 2.0)
 
-func on_player_hit() -> void:
+func on_player_hit(who: Survivor = null) -> void:
 	add_shake(Balance.SHAKE_PLAYER_HIT)
+	hit_stop(Balance.HITSTOP_PLAYER_HIT)
 	audio.play("player_hurt")
+	if post != null:
+		post.hurt = 1.0
+		if rift_effects_enabled: post.bump(0.005)
+	if who != null and is_instance_valid(who.player):
+		fx.impact(who.player.position, randf() * TAU, Color("ff4a68"), true)
+		bristle(who)
+
+const THORNS_REACH := 150.0
+
+# Whatever just hurt the player is standing close enough to regret it.
+func bristle(who: Survivor) -> void:
+	var spikes := maxf(who.stats.get_stat("thorns"), 0.0) * who.stats.damage_multiplier()
+	if spikes <= 0.0: return
+	fx.ring(who.player.position, Color("9fe07a"), 20.0, THORNS_REACH, 0.25, 1.4)
+	for node in actors.get_children():
+		var enemy := node as Enemy
+		if enemy == null or not enemy.alive: continue
+		var offset := enemy.position - who.player.position
+		if offset.length() > THORNS_REACH + enemy.radius: continue
+		enemy.push(offset, 180.0)
+		enemy.take_damage(spikes)
+
+# What every hit leaves behind besides the hole.
+func linger(enemy: Enemy, stats: Stats) -> void:
+	enemy.chill(stats.slow_factor(), Balance.SLOW_TIME)
+	var heat := stats.burn_per_second()
+	if heat > 0.0: enemy.ignite(heat, 2.0)
+
+# Regen and lifesteal arrive in slivers. Saved up until they are a number worth
+# reading, or the player wears a permanent column of +0s.
+func on_player_healed(amount: float, who: Survivor) -> void:
+	who.heal_tally += amount
+	if who.heal_tally < 2.0: return
+	float_text(who.player.position, "+%d" % int(who.heal_tally), Color("6dff9e"))
+	who.heal_tally = 0.0
+
+func float_text(at: Vector2, text: String, colour: Color, pixels: int = 28) -> void:
+	if numbers.get_child_count() >= number_cap: return
+	var number: DamageNumber = NUMBER_SCENE.instantiate()
+	number.announce(at, text, colour, pixels)
+	numbers.add_child(number)
 
 # With no argument every survivor keeps the character it was built with, which
 # is what co-op needs -- the two seats picked separately. Solo passes the one
@@ -318,8 +448,7 @@ func apply_character(index: int = -1) -> void:
 		var character := CharacterCatalog.get_character(who.character)
 		rebuild_stats(false, who)
 		who.player.base_speed = float(character.speed)
-		var art := "res://assets/sprites/%s.png" % String(character.get("texture", "player"))
-		if ResourceLoader.exists(art): who.player.set_art(load(art))
+		who.player.wear(String(character.texture), character.get("foot", character.color))
 		# Each character now carries its own colour in its own art, so seat 0 is
 		# left alone -- tinting a purple slime purple only muddies it. Seat 1 is
 		# still pushed warm, which is the one case where two players holding the
@@ -335,24 +464,84 @@ func tick(delta: float) -> void:
 	run_time += delta
 	for who in survivors:
 		who.nova_cooldown = maxf(0.0, who.nova_cooldown - delta)
+	pickup_clock = maxf(0.0, pickup_clock - delta)
+	if pickup_clock <= 0.0: pickup_streak = 0
 	aim_players()
 	if round_phase == "shop" or round_phase == "won": return
+	if round_phase == "outro":
+		outro_left -= delta
+		fire_weapons(delta)
+		if outro_left <= 0.0: close_wave()
+		return
 	tick_blasts(delta)
+	tick_arrivals(delta)
 	if round_phase == "combat":
+		var before := int(ceil(round_time_left))
 		round_time_left = maxf(0.0, round_time_left - delta)
+		# The last five seconds are counted out loud, climbing.
+		if int(ceil(round_time_left)) < before and round_time_left <= 5.0 and audio != null:
+			audio.play("ui_move", 7.0, 0.0, 1.5 - round_time_left * 0.1)
 		spawn_enemies(delta)
 		if round_time_left <= 0.0: round_phase = "cleanup"
 	fire_weapons(delta)
+	if round_phase == "cleanup": collapse(delta)
+	else: cleanup_time = 0.0
 	# A fuse still burning holds the wave open. Otherwise killing the last
 	# bloater opens the shop and the blast lands on a player who is buying
 	# things, which is both unfair and impossible to understand.
-	if round_phase == "cleanup" and actors.get_child_count() == 0 and pending_blasts.is_empty():
-		if round_number >= Balance.FINAL_WAVE:
-			round_phase = "won"
-			audio.play("victory")
-			run_won.emit()
-		else:
-			finish_wave()
+	if round_phase == "cleanup" and actors.get_child_count() == 0 and pending_blasts.is_empty() and pending_spawns.is_empty():
+		if outro_length <= 0.0: close_wave()
+		else: begin_outro()
+
+func collapse(delta: float) -> void:
+	cleanup_time += delta
+	if cleanup_time < Balance.COLLAPSE_AFTER: return
+	collapse_tick -= delta
+	if collapse_tick > 0.0: return
+	collapse_tick = Balance.COLLAPSE_TICK
+	for node in actors.get_children():
+		var enemy := node as Enemy
+		if enemy == null or not enemy.alive or enemy.is_boss: continue
+		fx.ember(enemy.position)
+		enemy.wound = -PI * 0.5
+		enemy.take_damage(enemy.max_hp * Balance.COLLAPSE_BITE)
+
+# The wave is won and nothing is left to fight. Everything still lying around
+# comes to the player, because walking back for it was a chore and leaving it
+# behind was a punishment for fighting well.
+func begin_outro() -> void:
+	round_phase = "outro"
+	outro_left = outro_length
+	for shot in shots.get_children():
+		if (shot as Projectile).hostile: shot.queue_free()
+	sweep_pickups()
+	audio.play("wave_clear")
+	announce("WAVE CLEARED" if round_number < Balance.FINAL_WAVE else "THE RIFT IS SEALED")
+	for who in living(): fx.sparkle(who.player.position, Color("ffd83d"), 18, 420.0)
+
+func sweep_pickups() -> void:
+	for node in pickups.get_children(): on_magnet_touched(node as Area2D, closest_survivor((node as Node2D).position))
+
+func closest_survivor(at: Vector2) -> Survivor:
+	var best: Survivor = null
+	for who in living():
+		if best == null or who.player.position.distance_squared_to(at) < best.player.position.distance_squared_to(at): best = who
+	return best
+
+func close_wave() -> void:
+	# Anything that was still in flight is banked, not lost.
+	if outro_length > 0.0:
+		for node in pickups.get_children():
+			var pickup := node as Pickup
+			if pickup.target != null and not pickup.is_queued_for_deletion():
+				pickup.collected.emit(pickup.value, pickup.kind)
+				pickup.queue_free()
+	if round_number >= Balance.FINAL_WAVE:
+		round_phase = "won"
+		audio.play("victory")
+		run_won.emit()
+	else:
+		finish_wave()
 
 # The wave ends into the shop rather than a timer, which is where a run
 # actually gets built. begin_round is only reached when the player leaves it.
@@ -368,7 +557,7 @@ func finish_wave() -> void:
 		who.shop.owned_classes = class_counts(who).keys()
 		who.shop.owned_items = who.items.size()
 		who.shop.open(rng, round_number, who.stats.get_stat("luck"))
-	audio.play("wave_clear")
+	if outro_length <= 0.0: audio.play("wave_clear")
 	wave_cleared.emit()
 
 # Both seats have to press NEXT WAVE. Returns whether everyone is now waiting,
@@ -393,11 +582,21 @@ func begin_round() -> void:
 	round_time_left = round_length
 	round_phase = "combat"
 	spawn_timer = 0.15
+	pending_spawns.clear()
+	arena.set_biome(Arena.biome_for(round_number))
+	announce("WAVE %d" % round_number, String(arena.look().name) if round_number % 5 == 1 else "")
 	# A fresh set each wave, so a wave never inherits the last one's pressure.
 	pick_gates()
 	if round_number % 5 == 0:
-		var top := Vector2(Arena.BOUNDS.get_center().x, Arena.BOUNDS.position.y + 70.0)
-		boss = spawn_enemy(EnemyCatalog.boss(round_number), top, true)
+		# Near enough to be seen arriving, on whichever side has room for it.
+		var at := living()[0].player.position if not living().is_empty() else Arena.BOUNDS.get_center()
+		var side := -1.0 if at.y > Arena.BOUNDS.get_center().y else 1.0
+		var spot := Vector2(clampf(at.x, Arena.BOUNDS.position.x + 200.0, Arena.BOUNDS.end.x - 200.0), at.y + side * 430.0)
+		boss = spawn_enemy(EnemyCatalog.boss(round_number), spot, true)
+		announce(String(boss.definition.name), String(boss.definition.get("title", "")))
+		fx.explosion(spot, boss.definition.goo, 240.0)
+		arena.energy = 3.5
+		add_shake(18.0)
 		audio.play("boom")
 
 # Surviving a wave pays back part of the bar. Once per wave and capped at max
@@ -613,7 +812,7 @@ func spawn_enemies(delta: float) -> void:
 	if gate_timer <= 0.0 or spawn_gates.is_empty(): pick_gates()
 	# Above the ceiling the spawner simply waits. The clock is not decremented
 	# either, so clearing bodies does not immediately dump a backlog on you.
-	if actors.get_child_count() >= Balance.MAX_LIVE_ENEMIES: return
+	if actors.get_child_count() + pending_spawns.size() >= Balance.MAX_LIVE_ENEMIES: return
 	spawn_timer -= delta
 	if spawn_timer > 0.0: return
 	# Two players kill far faster than one, so the crowd arrives faster too.
@@ -623,7 +822,20 @@ func spawn_enemies(delta: float) -> void:
 	var elite_odds := Balance.elite_chance(round_number)
 	for count in range(Balance.spawn_batch(round_number)):
 		var def: Dictionary = options[rng.randi_range(0, options.size() - 1)]
-		spawn_enemy(def, spawn_point(), false, rng.randf() < elite_odds)
+		pending_spawns.append({"def": def, "at": spawn_point(), "elite": rng.randf() < elite_odds,
+			"timer": Balance.SPAWN_TELEGRAPH, "total": Balance.SPAWN_TELEGRAPH})
+
+func tick_arrivals(delta: float) -> void:
+	if pending_spawns.is_empty(): return
+	var waiting: Array[Dictionary] = []
+	for mark in pending_spawns:
+		mark.timer -= delta
+		if mark.timer > 0.0:
+			waiting.append(mark)
+			continue
+		spawn_enemy(mark.def, mark.at, false, mark.elite)
+		fx.arrive(mark.at, mark.def.goo, float(mark.def.radius))
+	pending_spawns = waiting
 
 # Which way the crowd comes from for the next few seconds. Shapes rather than
 # random directions: one side leans on you, opposite sides pincer you, and a
@@ -659,21 +871,29 @@ static func border_point(band: Rect2, angle: float) -> Vector2:
 	var ty: float = INF if absf(dir.y) < 0.0001 else half.y / absf(dir.y)
 	return band.get_center() + dir * minf(tx, ty)
 
-# Enemies used to appear outside the arena and walk in. With real walls that
-# would trap them, so they arrive just inside the border, away from the player.
+# Along the edge of what the player can see, on the side the pressure is coming
+# from: close enough to matter within a second or two, far enough to react to.
 func spawn_point() -> Vector2:
-	var band := Arena.BOUNDS.grow(-26.0)
+	var band := Arena.BOUNDS.grow(-34.0)
 	if spawn_gates.is_empty(): pick_gates()
+	var live := living()
 	for attempt in range(8):
 		var gate: float = spawn_gates[rng.randi_range(0, spawn_gates.size() - 1)]
-		var p := border_point(band, gate + rng.randf_range(-Balance.SPAWN_GATE_SPREAD, Balance.SPAWN_GATE_SPREAD))
+		var angle := gate + rng.randf_range(-Balance.SPAWN_GATE_SPREAD, Balance.SPAWN_GATE_SPREAD)
+		var p := border_point(band, angle)
+		if not live.is_empty():
+			var near := live[rng.randi_range(0, live.size() - 1)].player.position
+			var ring := near + Vector2(cos(angle) * 660.0, sin(angle) * 460.0) * rng.randf_range(0.8, 1.05)
+			# Against a wall there is no room on that side, so it comes from
+			# wherever along the wall it can.
+			p = Vector2(clampf(ring.x, band.position.x, band.end.x), clampf(ring.y, band.position.y, band.end.y))
 		# Clear of everybody, not just seat 0: in co-op an enemy dropped on the
 		# other player's head is exactly as unfair.
 		var crowded := false
-		for who in living():
-			if p.distance_to(who.player.position) <= 190.0: crowded = true
+		for who in live:
+			if p.distance_to(who.player.position) <= 230.0: crowded = true
 		if not crowded: return p
-	return band.position
+	return border_point(band, rng.randf() * TAU)
 
 func spawn_enemy(def: Dictionary, at: Vector2, is_boss: bool, is_elite: bool = false) -> Enemy:
 	var enemy: Enemy = ENEMY_SCENE.instantiate()
@@ -689,7 +909,54 @@ func spawn_enemy(def: Dictionary, at: Vector2, is_boss: bool, is_elite: bool = f
 	enemy.died.connect(on_enemy_died)
 	enemy.damaged.connect(on_enemy_damaged)
 	enemy.wants_shot.connect(on_enemy_shot)
+	enemy.wants_blast.connect(on_enemy_blast)
+	enemy.wants_heal.connect(on_enemy_heal)
+	enemy.wants_spawn.connect(on_enemy_spawn.bind(enemy))
+	enemy.popped.connect(on_enemy_popped)
+	enemy.burning.connect(func(where: Vector2) -> void: fx.ember(where))
+	enemy.telegraphed.connect(func(_where: Vector2, big: bool) -> void: audio.play("dash", -2.0 if big else -8.0, 0.05, 0.6))
 	return enemy
+
+# --- what enemies ask for ----------------------------------------------------
+
+func on_enemy_blast(at: Vector2, reach: float, damage: float, delay: float, from: Vector2) -> void:
+	var band := Arena.BOUNDS
+	var spot := Vector2(clampf(at.x, band.position.x, band.end.x), clampf(at.y, band.position.y, band.end.y))
+	pending_blasts.append({"at": spot, "spec": {"radius": reach, "damage": damage}, "timer": delay, "total": delay,
+		"from": from, "colour": Color(1.0, 0.35, 0.75)})
+
+func on_enemy_heal(at: Vector2, reach: float, share: float) -> void:
+	fx.ring(at, Color(0.4, 1.0, 0.5), 20.0, reach, 0.4, 1.3)
+	for node in actors.get_children():
+		var enemy := node as Enemy
+		if enemy == null or not enemy.alive or enemy.is_boss or enemy.hp >= enemy.max_hp: continue
+		if enemy.position.distance_to(at) > reach: continue
+		enemy.hp = minf(enemy.max_hp, enemy.hp + enemy.max_hp * share)
+		fx.heal(enemy.position)
+
+func on_enemy_spawn(id: String, count: int, mother: Enemy) -> void:
+	for i in range(count):
+		var at := mother.position + Vector2.from_angle(TAU * float(i) / float(count)) * (mother.radius + 90.0)
+		var band := Arena.BOUNDS.grow(-34.0)
+		at = Vector2(clampf(at.x, band.position.x, band.end.x), clampf(at.y, band.position.y, band.end.y))
+		pending_spawns.append({"def": EnemyCatalog.get_enemy(id), "at": at, "elite": false, "timer": 0.5 + 0.08 * i, "total": 0.5 + 0.08 * i})
+
+func on_enemy_popped(enemy: Enemy) -> void:
+	var rig := enemy.rig
+	var goo: Color = enemy.definition.get("goo", Color.WHITE)
+	fx.death(enemy.position, enemy.wound, goo, enemy.radius, rig.body, rig.size, rig.facing < 0.0)
+	if enemy.is_boss:
+		for i in range(5): fx.explosion(enemy.position + Vector2.from_angle(TAU * i / 5.0) * 70.0, goo, 150.0)
+		fx.nova(enemy.position, goo, 520.0)
+		arena.energy = 5.0
+		ripple(enemy.position, 0.05, 900.0)
+	elif enemy.is_elite:
+		fx.explosion(enemy.position, Color("ffc23d"), 90.0)
+
+func ripple(at: Vector2, strength: float, reach: float) -> void:
+	if post == null or not rift_effects_enabled: return
+	post.ripple(on_screen(at), strength, reach)
+	post.bump(strength * 0.4)
 
 func on_enemy_damaged(at: Vector2, amount: float, crit: bool) -> void:
 	audio.play("crit" if crit else "hit")
@@ -723,7 +990,7 @@ func aim_players() -> void:
 	for who in survivors:
 		if not is_instance_valid(who.player) or who.downed: continue
 		var target := nearest_enemy_to(who.player.position)
-		if target != null: who.player.aim_at(target.global_position)
+		if target != null and target.position.distance_to(who.player.position) < 640.0: who.player.aim_at(target.global_position)
 		else: who.player.face_travel()
 
 # Each weapon runs its own cooldown and picks its own target inside its own
@@ -737,8 +1004,9 @@ func fire_for(who: Survivor, delta: float) -> void:
 	var stats: Stats = who.stats
 	# The rack drawn around the player reads straight off this list.
 	player.weapons = who.weapons
-	for weapon in who.weapons:
-		weapon.flash = maxf(0.0, weapon.flash - delta)
+	for i in range(who.weapons.size()):
+		var weapon: Weapon = who.weapons[i]
+		weapon.settle(delta)
 		# An orbital is always out there grinding, so it never waits for a
 		# target to come into reach the way the others do.
 		if weapon.kind() == "orbital":
@@ -752,16 +1020,52 @@ func fire_for(who: Survivor, delta: float) -> void:
 			# Nothing in range: settle in behind the way the player is facing.
 			weapon.aim = lerp_angle(weapon.aim, player.last_move.angle(), 0.15)
 			continue
-		weapon.aim = (target.position - player.position).angle()
+		# Fired from where the weapon is actually floating, not from the navel.
+		var hand := WeaponRack.slot_offset(i, who.weapons.size())
+		weapon.aim = (target.position - player.position - hand).angle()
 		weapon.timer = weapon.cooldown(stats)
 		weapon.flash = 0.09
-		fire(who, weapon, target, reach)
+		weapon.recoil = 1.0
+		fire(who, weapon, target, reach, hand)
 
-func fire(who: Survivor, weapon: Weapon, target: Enemy, reach: float) -> void:
-	if weapon.kind() == "melee":
-		swing_melee(who, weapon, target, reach)
-		return
-	fire_shots(who, weapon, target, reach)
+func fire(who: Survivor, weapon: Weapon, target: Enemy, reach: float, hand: Vector2 = Vector2.ZERO) -> void:
+	match weapon.kind():
+		"melee": swing_melee(who, weapon, target, reach)
+		"chain": arc_lightning(who, weapon, target, hand)
+		_: fire_shots(who, weapon, target, reach, hand)
+
+# Straight to the first target and then body to body, a little weaker each jump.
+# There is no shot to dodge and no way to miss, so the numbers are what pay.
+func arc_lightning(who: Survivor, weapon: Weapon, target: Enemy, hand: Vector2) -> void:
+	var stats: Stats = who.stats
+	var def := weapon.def()
+	var points := PackedVector2Array([who.player.position + hand + Vector2.from_angle(weapon.aim) * 24.0])
+	var hit: Array[Enemy] = []
+	var next: Enemy = target
+	var damage := weapon.damage(stats)
+	while next != null and hit.size() < int(def.get("jumps", 3)) + weapon.tier:
+		hit.append(next)
+		points.append(next.position)
+		var best: Enemy = null
+		var best_distance := float(def.get("jump_reach", 210.0))
+		for node in actors.get_children():
+			var enemy := node as Enemy
+			if enemy == null or not enemy.alive or enemy in hit: continue
+			var distance := enemy.position.distance_to(next.position)
+			if distance < best_distance:
+				best = enemy
+				best_distance = distance
+		next = best
+	fx.lightning(points, def.color)
+	audio.play("shoot_%s" % def.get("sound", "medium"), 0.0, 0.1, 1.35)
+	for enemy in hit:
+		var crit := stats.roll_crit(rng)
+		linger(enemy, stats)
+		enemy.chill(minf(stats.slow_factor(), 0.75), 0.35)
+		enemy.wound = weapon.aim
+		enemy.take_damage(damage * crit, crit > 1.0)
+		on_damage_dealt(damage * crit, who)
+		damage *= 0.86
 
 # A sweep in front of the player: no projectile, everything inside the wedge is
 # hit at once and shoved back.
@@ -782,12 +1086,24 @@ func swing_melee(who: Survivor, weapon: Weapon, target: Enemy, reach: float) -> 
 		var crit := stats.roll_crit(rng)
 		# The weapon's own shove plus whatever the sheet adds to it.
 		enemy.push(offset, knock + stats.knockback_force())
-		enemy.chill(stats.slow_factor(), Balance.SLOW_TIME)
+		linger(enemy, stats)
+		enemy.wound = offset.angle()
+		fx.impact(enemy.position - offset.normalized() * enemy.radius, offset.angle(), def.color, crit > 1.0)
 		enemy.take_damage(damage * crit, crit > 1.0)
 	var swing: MeleeSwing = SWING_SCENE.instantiate()
 	swing.position = player.position
+	swing.z_index = 5
 	swing.setup(facing.angle(), arc, reach, def.color)
 	add_child(swing)
+	weapon.swing = 1.0
+	weapon.swing_arc = arc
+	weapon.swing_reach = reach
+	player.rig.jab = facing * 10.0
+	fx.light(player.position + facing * reach * 0.6, def.color, reach * 2.2, 0.18, 0.28)
+	if knock > 500.0:
+		add_shake(5.0)
+		shove_camera(facing, 7.0)
+		fx.ring(player.position + facing * reach * 0.6, def.color, 20.0, reach * 0.8, 0.25, 1.5)
 	audio.play("shoot_%s" % def.get("sound", "medium"))
 
 # Circles the player and damages whatever it passes over, on its own cooldown
@@ -809,22 +1125,27 @@ func tick_orbital(who: Survivor, weapon: Weapon, delta: float) -> void:
 		if enemy == null or not enemy.alive: continue
 		if enemy.position.distance_to(spot) > hit + enemy.radius: continue
 		var crit := stats.roll_crit(rng)
-		enemy.chill(stats.slow_factor(), Balance.SLOW_TIME)
+		linger(enemy, stats)
+		enemy.wound = (enemy.position - player.position).angle()
+		fx.impact(enemy.position, enemy.wound, def.color, crit > 1.0)
 		enemy.take_damage(weapon.damage(stats) * crit, crit > 1.0)
 		struck = true
 	if struck:
 		weapon.timer = weapon.cooldown(stats)
 		weapon.flash = 0.09
+		weapon.recoil = 1.0
 		audio.play("hit")
 
-func fire_shots(who: Survivor, weapon: Weapon, target: Enemy, reach: float) -> void:
+func fire_shots(who: Survivor, weapon: Weapon, target: Enemy, reach: float, hand: Vector2 = Vector2.ZERO) -> void:
 	var player: Player = who.player
 	var stats: Stats = who.stats
 	var def := weapon.def()
 	var damage := weapon.damage(stats)
-	var direction: Vector2 = (target.position - player.position).normalized()
-	var shots_fired := maxi(1, int(def.shots))
+	var direction: Vector2 = (target.position - player.position - hand).normalized()
+	var muzzle: Vector2 = player.position + hand + direction * 26.0
+	var shots_fired := maxi(1, int(def.shots)) + stats.extra_shots(rng)
 	var spread := float(def.spread)
+	if shots_fired > 1: spread = maxf(spread, 0.07)
 	var bullet_speed := float(def.bullet_speed)
 	# Lifetime comes from reach, so the range shown in the shop is the range
 	# actually fired, including any Range stat stacked on top.
@@ -835,9 +1156,39 @@ func fire_shots(who: Survivor, weapon: Weapon, target: Enemy, reach: float) -> v
 		elif spread > 0.0: offset = rng.randf_range(-spread, spread)
 		var crit := stats.roll_crit(rng)
 		var shot := add_shot(who, direction.rotated(offset), bullet_speed, life, damage * crit, def.color, int(def.pierce), crit > 1.0)
+		shot.position = muzzle if player.position.distance_to(target.position) > 74.0 else player.position + hand * 0.4
+		shot.reset_physics_interpolation()
+		shot.dress(def, player)
+		shot.heat = stats.burn_per_second()
+		shot.struck.connect(on_shot_struck)
+		if shot.blast > 0.0: shot.burst.connect(on_shot_burst.bind(shot, who))
 		var homing := float(def.get("homing", 0.0))
 		if homing > 0.0: shot.chase(target, homing)
+	var punch := float(def.get("punch", 1.0))
+	if String(def.get("look", "")) != "flame":
+		fx.muzzle(muzzle, direction.angle(), def.color, clampf(punch, 0.6, 1.8))
+		if def.get("casing", false): fx.casing(player.position + hand, direction.angle())
+	# Only the heavy ones move the camera, and only backwards.
+	if punch >= 1.4: shove_camera(-direction, punch * 3.2)
 	audio.play("shoot_%s" % def.get("sound", "light"), -5.0 if weapon.cooldown(stats) < 0.25 else 0.0)
+
+func on_shot_struck(at: Vector2, heading: float, colour: Color, crit: bool) -> void:
+	fx.impact(at, heading, colour, crit)
+
+# A rocket pays its damage out again to everything standing near where it landed.
+func on_shot_burst(at: Vector2, shot: Projectile, who: Survivor) -> void:
+	fx.explosion(at, shot.color, shot.blast)
+	audio.play("boom", -9.0, 0.12, 1.25)
+	add_shake(4.0)
+	for node in actors.get_children():
+		var enemy := node as Enemy
+		if enemy == null or not enemy.alive: continue
+		var offset := enemy.position - at
+		if offset.length() > shot.blast + enemy.radius: continue
+		enemy.wound = offset.angle()
+		enemy.push(offset, 260.0)
+		enemy.take_damage(shot.damage * 0.8, shot.crit)
+		on_damage_dealt(shot.damage * 0.8, who)
 
 func add_shot(who: Survivor, direction: Vector2, speed: float, life: float, damage: float, color: Color, pierce: int, is_crit: bool = false) -> Projectile:
 	var shot: Projectile = SHOT_SCENE.instantiate()
@@ -863,7 +1214,8 @@ func on_damage_dealt(amount: float, who: Survivor = null) -> void:
 func on_enemy_shot(from: Vector2, direction: Vector2, damage: float, shot_speed: float) -> void:
 	var shot: Projectile = SHOT_SCENE.instantiate()
 	shots.add_child(shot)
-	shot.launch(from, direction, shot_speed, damage, 3.0, Color("ff9f6d"), 0, true)
+	shot.launch(from, direction, shot_speed, damage, 3.0, Color("ff4a7d"), 0, true)
+	shot.struck.connect(on_shot_struck)
 
 func on_enemy_died(at: Vector2, material_value: int, was_boss: bool, definition: Dictionary = {}) -> void:
 	kills += 1
@@ -890,33 +1242,29 @@ func on_enemy_died(at: Vector2, material_value: int, was_boss: bool, definition:
 # A bloater hurts the player on death, so killing one at your feet is a real
 # mistake rather than free materials.
 func explode(at: Vector2, spec: Dictionary) -> void:
-	var radius := float(spec.get("radius", 150.0))
-	var blast: NovaBlast = NOVA_SCENE.instantiate()
-	blast.position = at
-	blast.radius = radius
-	blast.tint = Color(1.0, 0.55, 0.3)
 	# Warn first, hurt after. The player's own gun is what kills a bloater, so
 	# an explosion on the death frame arrives with no cause the player can see:
 	# 26 damage out of a corpse they had already stopped looking at.
-	blast.fuse = Balance.BLOAT_FUSE
-	add_child(blast)
-	pending_blasts.append({"at": at, "spec": spec, "timer": Balance.BLOAT_FUSE})
+	pending_blasts.append({"at": at, "spec": spec, "timer": Balance.BLOAT_FUSE, "total": Balance.BLOAT_FUSE,
+		"colour": Color(1.0, 0.45, 0.22)})
 
 func tick_blasts(delta: float) -> void:
 	if pending_blasts.is_empty(): return
 	var burning: Array[Dictionary] = []
 	for blast in pending_blasts:
 		blast.timer -= delta
-		if blast.timer <= 0.0: detonate(blast.at, blast.spec)
+		if blast.timer <= 0.0: detonate(blast.at, blast.spec, blast.get("colour", Color(1.0, 0.5, 0.3)))
 		else: burning.append(blast)
 	pending_blasts = burning
 
 # The blast itself, once the fuse has burned down. Standing in the ring still
 # costs the full damage -- the warning buys a reaction, not an exemption.
-func detonate(at: Vector2, spec: Dictionary) -> void:
+func detonate(at: Vector2, spec: Dictionary, colour: Color = Color(1.0, 0.5, 0.3)) -> void:
 	var radius := float(spec.get("radius", 150.0))
-	add_shake(Balance.SHAKE_NOVA * 0.5)
-	audio.play("boom", -6.0)
+	add_shake(Balance.SHAKE_NOVA * (0.35 if radius < 120.0 else 0.6))
+	audio.play("boom", -9.0 if radius < 120.0 else -5.0, 0.1, 1.2 if radius < 120.0 else 1.0)
+	fx.explosion(at, colour, radius)
+	if radius > 200.0: ripple(at, 0.03, 700.0)
 	for who in living():
 		if who.player.position.distance_to(at) <= radius:
 			who.player.hurt(float(spec.get("damage", 25.0)))
@@ -929,7 +1277,7 @@ func split(at: Vector2, spec: Dictionary) -> void:
 		spawn_split.call_deferred(String(spec.get("into", "husk")), at + offset)
 
 func spawn_split(id: String, at: Vector2) -> void:
-	if round_phase == "shop" or round_phase == "won": return
+	if round_phase in ["shop", "won", "outro"]: return
 	# A parent killed against the wall would otherwise drop its children inside
 	# it, where the walls hold them out of reach.
 	var band := Arena.BOUNDS.grow(-24.0)
@@ -943,6 +1291,7 @@ func drop_pickup(at: Vector2, amount: int, kind: String) -> void:
 	# This runs inside the projectile collision callback, and the physics
 	# server refuses to have an Area2D added while it is flushing queries.
 	pickups.add_child.call_deferred(pickup)
+	if round_phase == "outro": sweep_pickups.call_deferred()
 
 # Whichever magnet touched it claims it, which is what makes spreading out to
 # collect worth doing rather than both standing on the same pile.
@@ -965,17 +1314,25 @@ func on_pickup_collected(value: int, kind: String = Pickup.KIND_MATERIAL, who: S
 	var owner := who if who != null else me
 	if owner == null: return
 	if kind == Pickup.KIND_HEALTH:
-		if is_instance_valid(owner.player): owner.player.heal(float(value))
+		if is_instance_valid(owner.player):
+			owner.player.heal(float(value))
+			fx.heal(owner.player.position)
 		audio.play("heal")
 		return
 	owner.materials += value
 	owner.xp += value
-	audio.play("pickup")
+	owner.pocket_flash = 1.0
+	# Each one in a run of pickups is a semitone up on the last.
+	pickup_streak = mini(pickup_streak + 1, 14)
+	pickup_clock = 0.7
+	audio.play("pickup", 0.0, 0.0, pow(2.0, float(pickup_streak - 1) / 12.0))
+	if is_instance_valid(owner.player): fx.pickup(owner.player.position + Vector2(0, -10), Color("5effb8"))
 	if owner.xp >= owner.xp_to_next:
 		owner.xp -= owner.xp_to_next
 		owner.level += 1
 		owner.xp_to_next = Balance.next_level_xp(owner.xp_to_next)
 		audio.play("level_up")
+		if is_instance_valid(owner.player): fx.level_up(owner.player.position)
 		owner.upgrades = UpgradeCatalog.roll_choices(rng, round_number, owner.stats.get_stat("luck"))
 		level_up_requested.emit()
 
@@ -1012,7 +1369,17 @@ func rift_nova(at_seat: int = 0) -> void:
 	var blast: NovaBlast = NOVA_SCENE.instantiate()
 	blast.position = player.position
 	blast.radius = reach
+	blast.z_index = 6
 	add_child(blast)
+	fx.nova(player.position, Color("b06bff"), reach)
+	ripple(player.position, 0.045, 620.0)
+	arena.energy = 3.0
+	# It clears the air as well as the ground.
+	for node in shots.get_children():
+		var shot := node as Projectile
+		if shot.hostile and shot.position.distance_to(player.position) < reach:
+			fx.impact(shot.position, 0.0, shot.color, false)
+			shot.queue_free()
 	for node in actors.get_children():
 		var enemy := node as Enemy
 		if enemy == null: continue
@@ -1021,8 +1388,9 @@ func rift_nova(at_seat: int = 0) -> void:
 		# Closer enemies take the full hit and are thrown hardest.
 		var falloff: float = 1.0 - clampf(offset.length() / reach, 0.0, 1.0) * 0.55
 		enemy.push(offset, Balance.NOVA_KNOCKBACK * falloff)
+		enemy.wound = offset.angle()
 		enemy.take_damage(punch * falloff)
-	who.nova_cooldown = Balance.NOVA_COOLDOWN
+	who.nova_cooldown = Balance.NOVA_COOLDOWN * who.stats.cooldown_multiplier()
 	add_shake(Balance.SHAKE_NOVA)
 	hit_stop(Balance.HITSTOP_NOVA)
 	audio.play("nova")

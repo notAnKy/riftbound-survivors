@@ -3,13 +3,18 @@ extends CharacterBody2D
 
 signal died
 signal was_hit
+# For show only. The session turns these into effects.
+signal evaded
+signal healed(amount: float)
+signal dashing(at: Vector2)
+signal footstep(at: Vector2)
 
 const DASH_SPEED := 3.1
 const DASH_TIME := 0.16
 const DASH_COOLDOWN := 4.0
-const BODY_RADIUS := 13.0
-const BASE_PICKUP_RADIUS := 105.0
-const RACK_RADIUS := 30.0
+const BODY_RADIUS := 16.0
+const BASE_PICKUP_RADIUS := 120.0
+const SIZE := 104.0
 
 # Everything derived lives on the sheet. The session hands one in at the start
 # of a run and then only ever adds to it, so an item bought in the shop changes
@@ -31,12 +36,12 @@ var input_source := "any"
 # the next round brings it back.
 var downed := false
 var tint := Color.WHITE
-# The same hop and flinch the enemies get. See sprite_anim.
-var anim := SpriteAnim.new()
 var rng := RandomNumberGenerator.new()
-# Set by the session so the equipped weapons can be drawn orbiting the
-# character, each turned toward its own target.
+# Set by the session so the equipped weapons can be drawn round the character,
+# each turned toward its own target.
 var weapons: Array = []
+
+@onready var rig: ActorRig = $Rig
 
 var max_hp: float:
 	get: return maxf(1.0, stats.get_stat("max_hp"))
@@ -50,18 +55,12 @@ func _ready() -> void:
 	var shape: CollisionShape2D = $Magnet/Shape
 	shape.shape = shape.shape.duplicate()
 	refresh_pickup_radius()
-	set_art(null)
+	rig.stepped.connect(func(_at: Vector2) -> void: footstep.emit(position + Vector2(0, SIZE * ActorRig.GROUND)))
+	wear("char_runner", Color("1b8f86"))
 
-# The character's own art, sized from the file's own width so a 32px sprite and
-# a 48px one end up the same size on screen. Passing null keeps whatever the
-# scene already had. Re-seeds the animation, which caches the base scale.
-func set_art(texture: Texture2D) -> void:
-	var sprite := $Sprite as Sprite2D
-	if texture != null: sprite.texture = texture
-	var width := Balance.SPRITE_BASE
-	if sprite.texture != null: width = float(sprite.texture.get_width())
-	sprite.scale = Vector2.ONE * Balance.ACTOR_SCALE * Balance.SPRITE_BASE / maxf(width, 1.0)
-	anim.begin(sprite, false)
+# The character's own art and the colour of its feet.
+func wear(id: String, foot: Color) -> void:
+	rig.setup(id, SIZE, foot)
 
 func refresh_pickup_radius() -> void:
 	($Magnet/Shape as CollisionShape2D).shape.radius = BASE_PICKUP_RADIUS + stats.get_stat("pickup_radius")
@@ -74,65 +73,42 @@ func _physics_process(delta: float) -> void:
 		var regen := stats.regen_per_second()
 		if regen > 0.0: hp = minf(max_hp, hp + regen * delta)
 	heal_flash = maxf(0.0, heal_flash - delta)
-	var sprite := $Sprite as Sprite2D
-	if hit_flash > 0.0: sprite.modulate = Color(2.2, 0.8, 0.8)
-	elif heal_flash > 0.0: sprite.modulate = Color(0.7, 2.1, 1.2)
-	else: sprite.modulate = tint
 	var direction := Controls.vector_for(input_source)
 	if direction != Vector2.ZERO: last_move = direction
 	if dash_time > 0.0:
 		dash_time -= delta
 		# A dash that moves through the physics engine slides along a wall
-		# instead of teleporting into it, which the old position += did.
-		velocity = last_move.normalized() * speed * DASH_SPEED
+		# instead of teleporting into it.
+		velocity = last_move.normalized() * speed * DASH_SPEED * Balance.PACE
+		dashing.emit(position)
 	else:
-		velocity = direction * speed
+		velocity = direction * speed * Balance.PACE
 	move_and_slide()
-	anim.tick(sprite, delta, velocity.length() / maxf(speed, 1.0))
-	queue_redraw()
+	var yard := Arena.BOUNDS.grow(-BODY_RADIUS)
+	if not yard.has_point(position): position = position.clamp(yard.position, yard.end)
 
-# Sprites face the camera, so they flip rather than turn. The weapon rack drawn
-# round the character still rotates -- those are icons of guns, and a gun does
-# point somewhere.
-# Drawn on the player itself, which renders before its Sprite child, so the
-# rack sits behind the character rather than covering it.
-func _draw() -> void:
+func _process(delta: float) -> void:
 	if downed: return
-	var count := weapons.size()
-	if count == 0: return
-	for i in range(count):
-		var weapon = weapons[i]
-		# An orbital is not in the rack: it is out on its own circle.
-		if weapon.kind() == "orbital":
-			var spot: Vector2 = Vector2.RIGHT.rotated(weapon.orbit) * weapon.orbit_radius
-			var glow: Color = weapon.def().color
-			draw_circle(spot, 19.0, Color(glow.r, glow.g, glow.b, 0.18))
-			draw_set_transform(spot, weapon.orbit, Vector2.ONE)
-			Icons.weapon(self, weapon.id, Vector2.ZERO, 15.0, glow)
-			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-			continue
-		var slot := TAU * float(i) / float(count) - PI * 0.5
-		var base := Vector2.RIGHT.rotated(slot) * RACK_RADIUS
-		draw_set_transform(base, weapon.aim, Vector2.ONE)
-		var tint: Color = weapon.def().color
-		if weapon.flash > 0.0:
-			var punch: float = clampf(weapon.flash / 0.09, 0.0, 1.0)
-			draw_circle(Vector2(15.0, 0.0), 5.0 + 7.0 * punch, Color(1.0, 0.93, 0.62, 0.75 * punch))
-			draw_circle(Vector2(15.0, 0.0), 2.5 + 3.0 * punch, Color(1.0, 1.0, 1.0, 0.9 * punch))
-		Icons.weapon(self, weapon.id, Vector2.ZERO, 12.0, tint)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if hit_flash > 0.0: rig.tint = Color(2.0, 0.55, 0.6)
+	elif heal_flash > 0.0: rig.tint = Color(0.75, 1.6, 1.0)
+	else: rig.tint = tint
+	rig.stance = 0.9 if dash_time > 0.0 else 0.0
+	rig.tick(delta, velocity, speed * Balance.PACE)
 
+# The eyes follow whatever is being shot at, even when the legs do not.
 func aim_at(target: Vector2) -> void:
-	var toward := target.x - global_position.x
-	if absf(toward) > 2.0: ($Sprite as Sprite2D).flip_h = toward < 0.0
+	var toward := target - global_position
+	rig.look = toward.normalized()
+	if absf(toward.x) > 6.0: rig.face_toward(toward.x)
 
 func face_travel() -> void:
-	if absf(last_move.x) > 0.08: ($Sprite as Sprite2D).flip_h = last_move.x < 0.0
+	rig.look = velocity.normalized()
+	rig.face_toward(last_move.x)
 
 func dash() -> bool:
 	if dash_cooldown > 0.0 or not alive: return false
 	dash_time = DASH_TIME
-	dash_cooldown = DASH_COOLDOWN
+	dash_cooldown = DASH_COOLDOWN * stats.cooldown_multiplier()
 	return true
 
 # Toggling the collision layer is what actually takes a downed player out of
@@ -155,14 +131,20 @@ func heal(amount: float) -> void:
 	hp = minf(max_hp, hp + amount)
 	# Only flash on a heal that actually did something, or lifesteal at full
 	# health would leave the player permanently green.
-	if hp > before + 0.01: heal_flash = 0.22
+	if hp > before + 0.01:
+		heal_flash = 0.22
+		healed.emit(hp - before)
 
 func hurt(amount: float) -> void:
 	if not alive: return
-	if stats.dodges(rng): return
+	# A dash passes through trouble. It is the one move on a cooldown, and it
+	# used to be possible to dash into a hit that killed you.
+	if dash_time > 0.0 or stats.dodges(rng):
+		evaded.emit()
+		return
 	hp = maxf(0.0, hp - stats.damage_taken(amount))
-	hit_flash = 0.1
-	anim.hit()
+	hit_flash = 0.12
+	rig.hit(1.0)
 	was_hit.emit()
 	# `alive` is the latch: every damage source funnels through here, so the
 	# run can only end once no matter how many enemies land a blow this frame.
