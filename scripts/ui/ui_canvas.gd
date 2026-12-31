@@ -1,31 +1,37 @@
 class_name UiCanvas
 extends Node2D
 
-# The drawing kit. Everything on screen is made of what is in here: paper,
-# planks, ink, one handwriting and one idea of what "selected" looks like. No
+# The drawing kit. Everything on screen is made of what is in here: old leather,
+# burnt planks, ink, one handwriting and one idea of what "selected" looks like. No
 # game knowledge, so a screen can only ever look like the other screens.
 
 const SCREEN := Vector2(1920, 1080)
 
 const INK := Paint.INK
 const PANEL := Paint.PAPER
-const RAISED := Color("fff6de")
+const RAISED := Color("4b3c41")
 const EDGE := Paint.PAPER_SHADE
-# On wood and over the game. On paper it is ink, then browns.
+# Bone, and then the same bone further from the fire. INK is only ever a line,
+# or lettering on something bright.
 const WHITE := Paint.WHITE
-const SOFT := Color("6e4a3c")
-const MUTED := Color("9a735b")
-const DIM := Color("c0a07c")
+const TEXT := Color("efe2c8")
+const SOFT := Color("cdbba4")
+const MUTED := Color("a39083")
+const DIM := Color("7a6864")
+# What a scrap is tinted when it is good news, bad news, or the one you picked.
+const GOOD_PATCH := Color("44532a")
+const BAD_PATCH := Color("642a28")
+const PICKED := Color("5f4a26")
 const TEAL := Paint.TEAL
 const GOLD := Paint.YELLOW
 const PINK := Paint.RED
 const BLUE := Paint.BLUE
 const VIOLET := Paint.PURPLE
-const GOOD := Color("4d8f38")
-const BAD := Color("cc4434")
+const GOOD := Color("a6d15c")
+const BAD := Color("ff6f57")
 
-const RARITY := {"COMMON": Color("b3bac8"), "RARE": Color("6bb0ea"), "LEGENDARY": Color("f7b23b")}
-const TIERS := [Color("c3bfc9"), Color("7cbcf0"), Color("bb92e6"), Color("f59a4a")]
+const RARITY := {"COMMON": Color("8f95a3"), "RARE": Color("4f97d6"), "LEGENDARY": Color("f0a42c")}
+const TIERS := [Color("98939f"), Color("5a9fdc"), Color("a272d8"), Color("ee8330")]
 
 var font: Font
 var display: Font
@@ -125,6 +131,10 @@ func draw_wrapped(at: Vector2, text: String, size: int, color: Color, width: flo
 		else: line = candidate
 	return y
 
+# Ink on anything bright, bone on anything dark.
+static func lettering(on: Color) -> Color:
+	return INK if on.get_luminance() > 0.40 else TEXT
+
 # --- paper and wood ----------------------------------------------------------
 
 func draw_paper(rect: Rect2, fill: Color = PANEL, depth: float = 8.0, tilt: float = 0.0) -> void:
@@ -150,7 +160,7 @@ func fill_screen(color: Color) -> void:
 # `ghost` is where the value recently was: the bite just taken out of the bar.
 func meter(rect: Rect2, ratio: float, color: Color, ghost: float = 0.0) -> void:
 	var seed := Cut.seed_of(rect)
-	Cut.lay(self, Cut.shape(rect.grow(3.0), seed, 2.0), Color("5d4147"), 3.0, 6.0)
+	Cut.lay(self, Cut.shape(rect.grow(3.0), seed, 2.0), Color("2a1f23"), 3.0, 6.0)
 	if ghost > ratio: draw_rect(Rect2(rect.position, Vector2(rect.size.x * clampf(ghost, 0.0, 1.0), rect.size.y)), WHITE)
 	if ratio > 0.0:
 		var wide := rect.size.x * clampf(ratio, 0.0, 1.0)
@@ -161,8 +171,8 @@ func meter(rect: Rect2, ratio: float, color: Color, ghost: float = 0.0) -> void:
 # A tag tied to something. Pale when it is not paying out.
 func chip(at: Vector2, label: String, color: Color, size: int = 14, lit: bool = true) -> float:
 	var wide := text_width(label, size) + 20.0
-	scrap(Rect2(at, Vector2(wide, size + 11.0)), color.lerp(WHITE, 0.25) if lit else RAISED, INK if lit else DIM, 3.0 if lit else 2.0)
-	text_at(at + Vector2(10.0, size + 3.0), label, size, INK if lit else MUTED)
+	scrap(Rect2(at, Vector2(wide, size + 11.0)), color if lit else RAISED, INK if lit else DIM, 3.0 if lit else 2.0)
+	text_at(at + Vector2(10.0, size + 3.0), label, size, lettering(color) if lit else MUTED)
 	return wide
 
 # A dab of flat colour to stand an icon on.
@@ -187,7 +197,7 @@ func dial(centre: Vector2, radius: float, ready: float, icon: String, color: Col
 	var r := radius * grow
 	draw_circle(centre + Vector2(0, 5), r + 5.0, INK, true, -1.0, true)
 	draw_circle(centre, r + 5.0, INK, true, -1.0, true)
-	draw_circle(centre, r, color if ready >= 1.0 else Color("a48e86"), true, -1.0, true)
+	draw_circle(centre, r, color if ready >= 1.0 else Color("574a49"), true, -1.0, true)
 	var half := r * 0.72
 	var tex := Icons.texture(Icons.HUD_PATH % icon)
 	if tex != null: draw_texture_rect(tex, Rect2(centre - Vector2(half, half), Vector2(half, half) * 2.0), false, Color.WHITE if ready >= 1.0 else Color(0.62, 0.56, 0.58))

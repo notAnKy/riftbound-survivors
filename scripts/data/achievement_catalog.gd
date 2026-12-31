@@ -20,17 +20,17 @@ static func all() -> Array[Dictionary]:
 
 static func _definitions() -> Array[Dictionary]:
 	return [
-		{"id":"first_blood", "name":"FIRST SPLAT", "unlocks":-1,
+		{"id":"first_blood", "name":"FIRST BLOOD", "unlocks":-1,
 			"description":"Clear wave 1", "needs":{"wave": 2}},
-		{"id":"rift_walker", "name":"GETTING SOMEWHERE", "unlocks":1,
+		{"id":"rift_walker", "name":"STILL BREATHING", "unlocks":1,
 			"description":"Reach wave 5", "needs":{"wave": 5}},
-		{"id":"boss_slayer", "name":"BIGGER THEY ARE", "unlocks":-1,
+		{"id":"boss_slayer", "name":"KINGSLAYER", "unlocks":-1,
 			"description":"Put down a boss", "needs":{"bosses": 1}},
 		{"id":"arsenal", "name":"FULL ARSENAL", "unlocks":3,
 			"description":"Carry six weapons at once", "needs":{"weapons": 6}},
-		{"id":"deep_run", "name":"DEEP RUN", "unlocks":2,
+		{"id":"deep_run", "name":"TOO DEEP", "unlocks":2,
 			"description":"Reach wave 10", "needs":{"wave": 10}},
-		{"id":"butcher", "name":"SPRING CLEANING", "unlocks":-1,
+		{"id":"butcher", "name":"BUTCHER", "unlocks":-1,
 			"description":"Kill 600 in a single run", "needs":{"kills": 600}},
 		{"id":"master_smith", "name":"MASTER SMITH", "unlocks":4,
 			"description":"Merge a weapon up to tier IV", "needs":{"tier": 4}},
@@ -38,7 +38,7 @@ static func _definitions() -> Array[Dictionary]:
 			"description":"Clear all 20 waves", "needs":{"won": 1}},
 		{"id":"hard_won", "name":"HARD WON", "unlocks":-1,
 			"description":"Win at danger 3 or above", "needs":{"won": 1, "danger": 3}},
-		{"id":"together", "name":"BETTER TOGETHER", "unlocks":-1,
+		{"id":"together", "name":"MISERY LOVES COMPANY", "unlocks":-1,
 			"description":"Reach wave 5 in co-op", "needs":{"wave": 5, "coop": 1}},
 	]
 

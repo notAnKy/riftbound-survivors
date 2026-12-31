@@ -4,7 +4,7 @@ extends SceneTree
 # Run: godot --headless --script res://tests/integration_test.gd
 
 var failures := 0
-const EXPECTED_CHECKS := 467
+const EXPECTED_CHECKS := 470
 var checks := 0
 
 func _initialize() -> void:
@@ -1087,6 +1087,14 @@ func test_music() -> void:
 	var combat: String = game.music_for_state()
 	game.state = "title"
 	check("combat and the menus use different tracks (%s / %s)" % [combat, game.music_for_state()], combat != game.music_for_state())
+	game.state = "playing"
+	game.session.boss = game.session.spawn_enemy(EnemyCatalog.boss(5), Vector2(400, 0), true)
+	check("a boss brings its own music", game.music_for_state() == "boss")
+	for track in audio.LOOPS:
+		audio.play_music(track)
+		var stream: AudioStreamMP3 = audio.music.stream
+		var turn: float = stream.beat_count * 60.0 / stream.bpm
+		check("%s turns back before the file runs out" % track, turn < stream.get_length() and stream.loop_offset < turn)
 	game.free()
 
 # The complaint that started this: healing scaled with the kill count, and the

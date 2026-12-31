@@ -12,12 +12,12 @@ static func all() -> Array[Dictionary]:
 
 static func _definitions() -> Array[Dictionary]:
 	return [
-		{"name": "POPGUN", "description": "Good at everything, a bit", "cost":0, "weapon":"pistol", "color": Color("e0a765")},
-		{"name": "STAR WAND", "description": "Goes through three at once", "cost":25, "weapon":"wand", "color": Color("f7c545")},
+		{"name": "PISTOL", "description": "Old, loud, never jams", "cost":0, "weapon":"pistol", "color": Color("e0a765")},
+		{"name": "HEX STAFF", "description": "Goes through three at once", "cost":25, "weapon":"wand", "color": Color("8ff07a")},
 		{"name": "SHOTGUN", "description": "Wait until they are close", "cost":50, "weapon":"shotgun", "color": Color("f0913a")},
 		{"name": "SWORD", "description": "Get close, stay close", "cost":70, "weapon":"blade", "color": Color("d9e2f2")},
-		{"name": "STORM JAR", "description": "Lightning that hops about", "cost":110, "weapon":"tesla", "color": Color("8fd3ee")},
-		{"name": "FIREWORKS", "description": "Slow, loud, enormous", "cost":160, "weapon":"launcher", "color": Color("5a9fd8")},
+		{"name": "STORM JAR", "description": "Lightning that jumps about", "cost":110, "weapon":"tesla", "color": Color("8fd3ee")},
+		{"name": "BAZOOKA", "description": "Slow, loud, enormous", "cost":160, "weapon":"launcher", "color": Color("66743f")},
 	]
 
 static func get_gun(index: int) -> Dictionary:

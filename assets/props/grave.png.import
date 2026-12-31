@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c6am38rojvhsq"
-path="res://.godot/imported/flower_b.png-09aed72bd80668b50d771709bf4d4da6.ctex"
+uid="uid://d018irmol0sim"
+path="res://.godot/imported/grave.png-0f326bdbf417b89d73343af4cfe07e92.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/props/flower_b.png"
-dest_files=["res://.godot/imported/flower_b.png-09aed72bd80668b50d771709bf4d4da6.ctex"]
+source_file="res://assets/props/grave.png"
+dest_files=["res://.godot/imported/grave.png-0f326bdbf417b89d73343af4cfe07e92.ctex"]
 
 [params]
 

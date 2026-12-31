@@ -9,7 +9,7 @@ uniform vec3 patch_b : source_color = vec3(0.55, 0.75, 0.45);
 uniform vec3 wall : source_color = vec3(0.3, 0.5, 0.3);
 uniform vec3 rim : source_color = vec3(0.4, 0.6, 0.35);
 uniform vec3 shade : source_color = vec3(0.4, 0.6, 0.3);
-uniform vec3 ink : source_color = vec3(0.169, 0.106, 0.133);
+uniform vec3 ink : source_color = vec3(0.090, 0.063, 0.071);
 uniform vec4 bounds = vec4(0.0, 0.0, 2400.0, 1440.0);
 // 0 hedge, 1 cliff, 2 snow bank, 3 lava
 uniform int edge = 0;
@@ -46,7 +46,7 @@ void fragment() {
 		float a = texture(noise_tex, wp / 1250.0 + vec2(t, t * 0.6)).r;
 		float b = texture(noise_tex, wp / 900.0 - vec2(t * 0.8, t)).r;
 		out_col = mix(wall, rim, aa(a * 0.5 + b * 0.5, 0.63));
-		out_col = mix(vec3(0.93, 0.38, 0.17), out_col, aa(a * 0.5 + b * 0.5, 0.40));
+		out_col = mix(vec3(0.62, 0.16, 0.10), out_col, aa(a * 0.5 + b * 0.5, 0.40));
 		out_col = mix(rim, out_col, aa(d, 12.0));
 	}
 	vec3 col = mix(floor_col, out_col, aa(d, 0.0));

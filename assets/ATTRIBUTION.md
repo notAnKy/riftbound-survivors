@@ -21,6 +21,7 @@ licence obligation, no attribution owed, nothing to keep track of.
 | Weapon, item and HUD icons, particle atlas | `tests/draw_icons.gd` |
 | Lettering: `Slimehand.ttf`, `Slimehand-Marker.ttf` | `tests/art/make_font.py` |
 | Ground, screen effects | `shaders/` |
+| Fighting music: `combat.mp3`, `boss.mp3` | `tests/art/make_music.py` |
 
 **Every image in the game is in this table.** `assets/sprites/` and
 `assets/icons/` contain nothing else.
@@ -39,20 +40,21 @@ none of it is art or type.
   Boyquotes/kenney-sci-fi-sounds-for-godot)
 - License: **CC0 1.0** — attribution not required, retained as a courtesy.
 
-## Music
+## Menu music
 
-- `combat.mp3` — freesound.org user **theojt**, "retro-electro" (569777)
 - `menu.mp3` — freesound.org user **benderhover**, "retro game beat" (689169)
 - Obtained via the SoundSafari/CC0-1.0-Music aggregation on GitHub, which is
-  published under **CC0 1.0**. Both tracks carry their original freesound IDs,
+  published under **CC0 1.0**. The track carries its original freesound ID,
   so provenance can be checked at the source.
 - Note: that repository is a third-party aggregation. Its CC0 claim is only as
-  good as the aggregator's diligence — verify each track at freesound.org
+  good as the aggregator's diligence — verify the track at freesound.org
   before any commercial release.
 
 
 ## No longer used
 
+- **"retro-electro"** by freesound.org user theojt (569777, CC0): the fighting
+  music until the game got its own.
 - **Kenney — Tiny Dungeon** (CC0): every actor, prop and floor tile until they
   were redrawn. Source: https://kenney.nl/assets/tiny-dungeon
 - **Kenney — Topdown Shooter** (CC0): the sprites before that.

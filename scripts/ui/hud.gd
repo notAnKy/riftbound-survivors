@@ -68,9 +68,9 @@ func draw_clock(s: GameSession) -> void:
 	heading(x, 48, "WAVE %d" % s.round_number, 24, WHITE, 11)
 	if s.round_phase == "cleanup":
 		var rest := s.actors.get_child_count() + s.pending_spawns.size()
-		heading(x, 104, "LAST ONES!", 38, Color("ffc24a").lerp(WHITE, pulse(9.0)))
+		heading(x, 104, "FINISH THEM", 38, Color("ffc24a").lerp(WHITE, pulse(9.0)))
 		heading(x, 138, "%d LEFT" % rest, 22, WHITE, 10)
-	elif s.round_phase == "outro": heading(x, 104, "ALL CLEAR", 38, Color("c5ec84"))
+	elif s.round_phase == "outro": heading(x, 104, "ALL DEAD", 38, Color("c5ec84"))
 	else:
 		# The last five seconds beat, on the second.
 		var urgent := left <= 5 and left > 0
@@ -113,8 +113,8 @@ func draw_abilities(who: Survivor, index: int, at: Vector2, radius: float) -> vo
 	var haste := who.stats.cooldown_multiplier()
 	var dash := 1.0 - who.player.dash_cooldown / (Player.DASH_COOLDOWN * haste)
 	var nova := 1.0 - who.nova_cooldown / (Balance.NOVA_COOLDOWN * haste)
-	dial(at - step, radius, dash, "dash", Color("9fd8e8"), float(flares.get("dash%d" % index, 0.0)))
-	dial(at, radius, nova, "nova", Color("ffc768"), float(flares.get("nova%d" % index, 0.0)))
+	dial(at - step, radius, dash, "dash", Color("5f9db3"), float(flares.get("dash%d" % index, 0.0)))
+	dial(at, radius, nova, "nova", Color("d68a32"), float(flares.get("nova%d" % index, 0.0)))
 	if game.coop: return
 	draw_badge(at - step + Vector2(0, radius + 24.0), "alt", "SHIFT")
 	draw_badge(at + Vector2(0, radius + 24.0), "special", "E")

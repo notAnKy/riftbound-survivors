@@ -28,7 +28,7 @@ func _ready() -> void:
 	var sheet := load("res://assets/sprites/particles.png") as Texture2D
 	var shader := load("res://shaders/particles.gdshader") as Shader
 	dead_face = load("res://assets/sprites/face_dead.png")
-	decals.setup(260, load("res://assets/sprites/splats.png"), shader, Vector2(4, 1))
+	decals.setup(520, load("res://assets/sprites/splats.png"), shader, Vector2(4, 1))
 	decals.fade = 0.12
 	decals.z_index = -9
 	chunks.setup(700, sheet, shader)
@@ -64,7 +64,11 @@ func around(low: float, high: float) -> Vector2:
 
 # --- the pieces --------------------------------------------------------------
 
-func puff(at: Vector2, velocity: Vector2, size: float, colour: Color = Paint.WHITE, life: float = 0.42) -> void:
+# Smoke and dust, not cotton wool.
+const SMOKE := Color("a3968f")
+const SOOT := Color("4a4044")
+
+func puff(at: Vector2, velocity: Vector2, size: float, colour: Color = SMOKE, life: float = 0.42) -> void:
 	chunks.emit(ParticleField.PUFF, at, velocity, life * randf_range(0.8, 1.2), size, size * 0.25, colour, 3.0, 0.0, randf_range(-0.5, 0.5), randf_range(-1.5, 1.5))
 
 func burst(at: Vector2, size: float, colour: Color = Paint.WHITE, life: float = 0.11) -> void:
@@ -78,14 +82,14 @@ func ring(at: Vector2, colour: Color, from: float, to: float, life: float) -> vo
 
 # A stain on the floor. Mixed with the floor's own shadow, so it lies in it.
 func stain(at: Vector2, colour: Color, size: float, life: float) -> void:
-	decals.emit(randi() % 4, at, Vector2.ZERO, life, size, size, ActorRig.shade.lerp(colour, 0.45), 0.0, 0.0, randf() * TAU)
+	decals.emit(randi() % 4, at, Vector2.ZERO, life, size, size, ActorRig.shade.lerp(colour.darkened(0.22), 0.72), 0.0, 0.0, randf() * TAU)
 
 # --- shooting and being shot -------------------------------------------------
 
 func muzzle(at: Vector2, facing: float, colour: Color, power: float) -> void:
 	burst(at, 40.0 * power, Color("fff0a8"), 0.07)
-	for i in range(many(int(1.6 * power))): puff(at, spray(facing, 0.5, 90, 220), 15.0 * power, Paint.WHITE, 0.24)
-	if power >= 1.4: puff(at, Vector2.from_angle(facing) * 120.0, 28.0, colour.lerp(Paint.WHITE, 0.6), 0.28)
+	for i in range(many(int(1.6 * power))): puff(at, spray(facing, 0.5, 90, 220), 15.0 * power, SMOKE, 0.24)
+	if power >= 1.4: puff(at, Vector2.from_angle(facing) * 120.0, 28.0, SMOKE, 0.28)
 
 # A spent case, tossed over the shoulder.
 func casing(at: Vector2, facing: float) -> void:
@@ -100,9 +104,19 @@ func impact(at: Vector2, facing: float, colour: Color, crit: bool) -> void:
 func death(at: Vector2, facing: float, colour: Color, radius: float, texture: Texture2D, scale_px: float, flipped: bool, tint: Color = Color.WHITE) -> void:
 	var k := clampf(radius / 18.0, 0.8, 3.6)
 	corpses.append({"at": at + Vector2(0, scale_px * ActorRig.GROUND), "tex": texture, "size": scale_px, "flip": flipped, "tint": tint, "age": 0.0, "dir": facing})
-	stain(at + Vector2(0, radius * 0.8) + Vector2.from_angle(facing) * 20.0, colour, 70.0 * k, randf_range(9.0, 14.0))
-	for i in range(many(int(6.0 * k))): goo(at, spray(facing, 1.3, 90, 330 * sqrt(k)) + Vector2(0, -150), randf_range(15, 27) * sqrt(k), colour)
+	var gore := colour.lerp(BLOOD, 0.35)
+	stain(at + Vector2(0, radius * 0.8) + Vector2.from_angle(facing) * 20.0, gore, 78.0 * k, randf_range(16.0, 24.0))
+	# What did not fall straight down.
+	for i in range(many(2)): stain(at + Vector2(0, radius * 0.8) + spray(facing, 0.7, 45.0, 100.0) * sqrt(k), gore, randf_range(20.0, 38.0) * k, randf_range(12.0, 18.0))
+	for i in range(many(int(8.0 * k))): goo(at, spray(facing, 1.3, 90, 330 * sqrt(k)) + Vector2(0, -150), randf_range(15, 27) * sqrt(k), gore if i % 3 == 0 else colour)
 	for i in range(many(int(2.0 * k))): puff(at + around(0, radius), around(30, 90), 24.0 * sqrt(k))
+
+const BLOOD := Color("a81f1f")
+
+# Yours, this time.
+func bleed(at: Vector2) -> void:
+	for i in range(many(7)): goo(at, around(110, 260) + Vector2(0, -150), randf_range(13, 22), BLOOD if i % 2 == 0 else Paint.RED)
+	stain(at + Vector2(randf_range(-14, 14), 20), BLOOD, randf_range(48, 70), 20.0)
 
 func explosion(at: Vector2, colour: Color, radius: float) -> void:
 	sparks.emit(ParticleField.BURST, at, Vector2.ZERO, 0.16, radius * 1.5, radius * 2.0, Color("ffb03b"), 0.0, 0.0, randf() * TAU, 1.0)
@@ -111,8 +125,8 @@ func explosion(at: Vector2, colour: Color, radius: float) -> void:
 	var n := many(13)
 	for i in range(n):
 		var a := TAU * float(i) / float(n) + randf() * 0.4
-		puff(at + Vector2.from_angle(a) * radius * randf_range(0.25, 0.75), Vector2.from_angle(a) * radius * randf_range(0.5, 1.3), radius * randf_range(0.34, 0.58), Color("f3e6d6") if i % 3 > 0 else Color("e0a873"), 0.55)
-	for i in range(many(7)): chunks.emit(ParticleField.CHIP, at, around(radius, radius * 3.2) + Vector2(0, -160), randf_range(0.4, 0.7), randf_range(12, 20), 8.0, colour.lerp(Color("b98a88"), 0.5), 0.6, 800.0, randf() * TAU, randf_range(-14, 14))
+		puff(at + Vector2.from_angle(a) * radius * randf_range(0.25, 0.75), Vector2.from_angle(a) * radius * randf_range(0.5, 1.3), radius * randf_range(0.34, 0.58), [SOOT, SMOKE.darkened(0.25), Color("d9622a")][i % 3], 0.55)
+	for i in range(many(7)): chunks.emit(ParticleField.CHIP, at, around(radius, radius * 3.2) + Vector2(0, -160), randf_range(0.4, 0.7), randf_range(12, 20), 8.0, colour.lerp(Color("5a3c3a"), 0.5), 0.6, 800.0, randf() * TAU, randf_range(-14, 14))
 	stain(at, INK, radius * 1.5, 9.0)
 
 # The stomp, where the slime comes down.
@@ -121,24 +135,24 @@ func stomp(at: Vector2, reach: float) -> void:
 	var n := many(22)
 	for i in range(n):
 		var a := TAU * float(i) / float(n) + randf() * 0.12
-		puff(at + Vector2.from_angle(a) * 56.0, Vector2.from_angle(a) * reach * randf_range(2.6, 3.3), randf_range(34, 58), Paint.WHITE.lerp(ActorRig.shade, 0.25 if i % 2 == 0 else 0.0), 0.44)
+		puff(at + Vector2.from_angle(a) * 56.0, Vector2.from_angle(a) * reach * randf_range(2.6, 3.3), randf_range(34, 58), SMOKE.lerp(ActorRig.shade, 0.45 if i % 2 == 0 else 0.0), 0.44)
 	for i in range(many(10)): chunks.emit(ParticleField.CHIP, at + around(20, 90), around(80, 300) + Vector2(0, -260), randf_range(0.4, 0.7), randf_range(12, 22), 9.0, ActorRig.shade.lerp(Color("a5714a"), 0.4), 0.4, 900.0, randf() * TAU, randf_range(-14, 14))
 
 # --- getting about -----------------------------------------------------------
 
 func dash_trail(at: Vector2, facing: float, colour: Color) -> void:
 	sparks.emit(ParticleField.STREAK, at + Vector2(randf_range(-16, 16), randf_range(-20, 20)), Vector2.from_angle(facing) * randf_range(140, 300), 0.20, 24.0, 8.0, Paint.WHITE, 3.0)
-	if randf() < 0.5: puff(at + Vector2(randf_range(-10, 10), 20), Vector2.from_angle(facing) * 90.0, 24.0, colour.lerp(Paint.WHITE, 0.55), 0.32)
+	if randf() < 0.5: puff(at + Vector2(randf_range(-10, 10), 20), Vector2.from_angle(facing) * 90.0, 24.0, colour.lerp(SMOKE, 0.55), 0.32)
 
 func dust(at: Vector2, size: float = 14.0) -> void:
-	for side in [-1.0, 1.0]: puff(at + Vector2(side * size * 0.8, 0), Vector2(side * randf_range(24, 52), randf_range(-26, -8)), size, ActorRig.shade.lerp(Paint.WHITE, 0.55), 0.26)
+	for side in [-1.0, 1.0]: puff(at + Vector2(side * size * 0.8, 0), Vector2(side * randf_range(24, 52), randf_range(-26, -8)), size, ActorRig.shade.lerp(SMOKE, 0.55), 0.26)
 
 # Where a slime has been.
 func track_mark(at: Vector2, size: float) -> void:
 	decals.emit(randi() % 4, at, Vector2.ZERO, 2.6, size, size * 0.5, ActorRig.shade, 0.0, 0.0, randf() * TAU)
 
 func arrive(at: Vector2, colour: Color, radius: float) -> void:
-	for i in range(many(5)): puff(at + Vector2(randf_range(-radius, radius), radius), Vector2(randf_range(-90, 90), randf_range(-70, -10)), radius * 1.1, ActorRig.shade.lerp(Paint.WHITE, 0.45))
+	for i in range(many(5)): puff(at + Vector2(randf_range(-radius, radius), radius), Vector2(randf_range(-90, 90), randf_range(-70, -10)), radius * 1.1, ActorRig.shade.lerp(SMOKE, 0.45))
 	for i in range(many(3)): goo(at, spray(-PI * 0.5, 0.8, 140, 300), 15.0, colour)
 
 # --- good news ---------------------------------------------------------------

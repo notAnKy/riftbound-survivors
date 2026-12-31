@@ -54,7 +54,7 @@ Seven times a run the road forks: the main road is an ordinary wave, the other
 two are harder in one way and pay better in another. Winning unlocks the next
 danger level (there are 6).
 
-Weapons belong to families (GUNNER, MAGIC, HEAVY, QUICK, HUNGRY). Holding two
+Weapons belong to families (GUNNER, MAGIC, HEAVY, QUICK, BLOODY). Holding two
 or more of a family pays an escalating bonus - most of them cost you something
 too.
 
@@ -82,6 +82,10 @@ Your progress (coins, unlocks, settings, volumes) is saved to
   %APPDATA%\Godot\app_userdata\Riftbound Survivors\
 Delete that folder to start completely fresh.
 
-Made with Godot 4.7. Every image in the game was drawn for it and is original.
-The sound effects and music are CC0 - see assets/ATTRIBUTION.md in the source
-repository.
+Copyright (C) 2026 Mohamed Ali. Free software under the GNU GPL v3; the source
+is at https://github.com/notAnKy/riftbound-survivors
+
+Every image and the fighting music were made for the game and are original. The
+sound effects and menu music are CC0 - see assets/ATTRIBUTION.md in the source.
+This game uses Godot Engine, available under the MIT license at
+https://godotengine.org/license

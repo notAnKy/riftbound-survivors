@@ -6,7 +6,7 @@ extends RefCounted
 #
 # SVG attributes are single-quoted, which is valid and keeps strings readable.
 
-const INK := "#2b1b22"
+const INK := "#171012"
 const HEAD := "<svg xmlns='http://www.w3.org/2000/svg' viewBox='-128 -128 256 256' width='256' height='256'>"
 
 static func doc(content: String) -> String:

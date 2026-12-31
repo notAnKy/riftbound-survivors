@@ -7,6 +7,10 @@ extends Node
 
 const SOUND_DIR := "res://assets/audio/"
 const MUSIC_DIR := "res://assets/music/"
+# track -> [beats a minute, the beat to jump back from]. The jump lands LEAD_IN
+# beats in, where the music is the same, so nothing is heard.
+const LOOPS := {"combat": [150.0, 260], "boss": [60.0 * 44100.0 / 15876.0, 260]}
+const LEAD_IN := 4
 # Enough that a shotgun volley, a kill and a pickup can all ring at once
 # without a burst of SMG fire starving everything else.
 const VOICES := 20
@@ -149,7 +153,14 @@ func play_music(track: String) -> void:
 func start_track() -> void:
 	var stream := load(MUSIC_DIR + current_track + ".mp3") as AudioStream
 	if stream == null: return
-	if stream is AudioStreamMP3: stream.loop = true
+	if stream is AudioStreamMP3:
+		stream.loop = true
+		# These two run on past their own end; see tests/art/make_music.py.
+		if LOOPS.has(current_track):
+			var loop: Array = LOOPS[current_track]
+			stream.bpm = loop[0]
+			stream.beat_count = loop[1]
+			stream.loop_offset = LEAD_IN * 60.0 / float(loop[0])
 	music.stream = stream
 	music.volume_db = linear_to_db(clampf(music_volume, 0.001, 1.0))
 	music.play()

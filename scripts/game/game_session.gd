@@ -412,6 +412,7 @@ func on_player_hit(who: Survivor = null) -> void:
 	if post != null: post.hurt = 1.0
 	if who != null and is_instance_valid(who.player):
 		fx.impact(who.player.position, randf() * TAU, Paint.RED, true)
+		fx.bleed(who.player.position)
 		bristle(who)
 
 const THORNS_REACH := 150.0
@@ -532,7 +533,7 @@ func begin_outro() -> void:
 		if (shot as Projectile).hostile: shot.queue_free()
 	sweep_pickups()
 	audio.play("wave_clear")
-	announce("WAVE CLEARED" if round_number < Balance.FINAL_WAVE else "THAT IS ALL OF THEM")
+	announce("WAVE CLEARED" if round_number < Balance.FINAL_WAVE else "NOTHING LEFT TO KILL")
 	for who in living(): fx.sparkle(who.player.position, Paint.YELLOW, 14, 420.0)
 
 func sweep_pickups() -> void:
@@ -985,7 +986,7 @@ func on_enemy_blast(at: Vector2, reach: float, damage: float, delay: float, from
 	var band := Arena.BOUNDS
 	var spot := Vector2(clampf(at.x, band.position.x, band.end.x), clampf(at.y, band.position.y, band.end.y))
 	pending_blasts.append({"at": spot, "spec": {"radius": reach, "damage": damage}, "timer": delay, "total": delay,
-		"from": from, "colour": Color("c98ad8")})
+		"from": from, "colour": Color("a8cc4a")})
 
 func on_enemy_heal(at: Vector2, reach: float, share: float) -> void:
 	fx.ring(at, Paint.PINK, 20.0, reach, 0.4)

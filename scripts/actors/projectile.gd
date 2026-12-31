@@ -170,7 +170,7 @@ func _draw() -> void:
 			# Theirs. One colour, bigger and slower than anything of yours.
 			ball(Vector2.ZERO, 9.0, Paint.RED)
 			tail(26.0, 8.0, Paint.RED)
-		"star": shape(star_points(5, 17.0, 8.0), Paint.YELLOW)
+		"star": shape(star_points(4, 19.0, 7.0), Color("8ff07a"))
 		"pellet": ball(Vector2.ZERO, 5.5, Paint.ORANGE)
 		"needle": bar(-11.0, 9.0, 3.0, Paint.YELLOW)
 		"tracer":
@@ -186,7 +186,7 @@ func _draw() -> void:
 			bar(-14.0, 12.0, 3.0, Paint.GREY.lightened(0.45))
 			bar(-15.0, -12.0, 8.0, Paint.GREY.lightened(0.45))
 		"dart":
-			# A bee, from above.
+			# A wasp, from above.
 			for side in [-1.0, 1.0]:
 				draw_set_transform(Vector2(-2, side * 8.0), side * 0.5)
 				draw_circle(Vector2(0, side * 3.0), 8.5, ink, true, -1.0, true)
@@ -199,7 +199,7 @@ func _draw() -> void:
 		"rocket":
 			tail(38.0, 8.0, Paint.YELLOW)
 			tail(24.0, 5.0, Paint.RED)
-			bar(-15.0, 10.0, 7.0, Paint.BLUE)
+			bar(-15.0, 10.0, 7.0, Color("66743f"))
 			draw_line(Vector2(-4, -7), Vector2(-4, 7), white, 6.0)
 			shape(PackedVector2Array([Vector2(28, 0), Vector2(10, 11), Vector2(10, -11)]), Paint.RED)
 		"flame":
@@ -213,9 +213,9 @@ func _draw() -> void:
 			var art := Icons.texture(Icons.WEAPON_PATH % "disc")
 			draw_texture_rect(art, Rect2(-29, -29, 58, 58), false)
 		_:
-			# The popgun's cork.
-			tail(26.0, 4.0, white)
-			bar(-7.0, 7.0, 5.5, Color("e0a765"))
+			# A plain brass round.
+			tail(30.0, 4.0, Paint.YELLOW)
+			bar(-8.0, 8.0, 4.5, Color("ffe08a"))
 	if crit and not hostile: draw_arc(Vector2.ZERO, 18.0, 0.0, TAU, 20, Paint.YELLOW, 3.0, true)
 
 static func flame_size(t: float) -> float:

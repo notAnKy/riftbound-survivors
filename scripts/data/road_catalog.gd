@@ -15,15 +15,15 @@ const MAIN := {"id": "main", "name": "MAIN ROAD", "icon": "arrow", "color": Colo
 	"bad": "Nothing special", "good": "Nothing extra"}
 
 const ALL := [
-	{"id": "party", "name": "SLIME PARTY", "icon": "skull", "color": Color("f0913a"),
-		"bad": "A third more slimes", "good": "Coins worth 40% more", "count": 1.35, "coins": 1.4},
-	{"id": "rush", "name": "RUSH HOUR", "icon": "dash", "color": Color("5a9fd8"),
+	{"id": "party", "name": "THE HORDE", "icon": "skull", "color": Color("f0913a"),
+		"bad": "A third more of them", "good": "Coins worth 40% more", "count": 1.35, "coins": 1.4},
+	{"id": "rush", "name": "THE STAMPEDE", "icon": "dash", "color": Color("5a9fd8"),
 		"bad": "Everything is 20% faster", "good": "The next market is 30% off", "speed": 1.2, "prize": "sale"},
-	{"id": "rough", "name": "BAD PART OF TOWN", "icon": "trophy", "color": Color("9a6bc9"),
+	{"id": "rough", "name": "KILLING FLOOR", "icon": "trophy", "color": Color("9a6bc9"),
 		"bad": "Many more big ones", "good": "A rare item at the end", "elite": 0.16, "prize": "item"},
-	{"id": "thorns", "name": "THORNY PATH", "icon": "heart", "color": Color("e0503f"),
+	{"id": "thorns", "name": "THE RAZORS", "icon": "heart", "color": Color("e0503f"),
 		"bad": "Everything hits 35% harder", "good": "A rare item at the end", "hurt": 1.35, "prize": "item"},
-	{"id": "uphill", "name": "UPHILL ALL THE WAY", "icon": "lock", "color": Color("b97a45"),
+	{"id": "uphill", "name": "THE LONG WAY DOWN", "icon": "lock", "color": Color("b97a45"),
 		"bad": "Everything is 30% tougher", "good": "Coins worth 45% more", "hp": 1.3, "coins": 1.45},
 ]
 

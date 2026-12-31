@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cwy57j2msi7qr"
-path="res://.godot/imported/flower.png-08a71866464e95c923f017c883a56e42.ctex"
+uid="uid://bq267rqevykih"
+path="res://.godot/imported/pike.png-91d30592d89a25e4d76a9e8a909f6339.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/props/flower.png"
-dest_files=["res://.godot/imported/flower.png-08a71866464e95c923f017c883a56e42.ctex"]
+source_file="res://assets/props/pike.png"
+dest_files=["res://.godot/imported/pike.png-91d30592d89a25e4d76a9e8a909f6339.ctex"]
 
 [params]
 

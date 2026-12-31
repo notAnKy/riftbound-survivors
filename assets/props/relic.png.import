@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://ga40qb2uqenl"
-path="res://.godot/imported/snowman.png-0a5dbd198222427a7ed36f202113dfcf.ctex"
+uid="uid://btukak4pjtk8r"
+path="res://.godot/imported/relic.png-0c17726564d139db54832a670656ce4a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/props/snowman.png"
-dest_files=["res://.godot/imported/snowman.png-0a5dbd198222427a7ed36f202113dfcf.ctex"]
+source_file="res://assets/props/relic.png"
+dest_files=["res://.godot/imported/relic.png-0c17726564d139db54832a670656ce4a.ctex"]
 
 [params]
 

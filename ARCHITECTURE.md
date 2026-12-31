@@ -299,7 +299,8 @@ in the catalog, and fast weapons are mixed quieter or an SMG drowns the rest.
 Music is one looping `AudioStreamPlayer` alongside the voice pool, with its
 own volume. `main.gd` calls `play_music(music_for_state())` every frame and
 `play_music` is a no-op when the track has not changed, so the state machine
-does not have to remember what is playing. Combat gets one track, every menu
+does not have to remember what is playing. Combat gets one track, bosses another (both written by
+`tests/art/make_music.py`, both looped by beat rather than by file length), every menu
 and the shop share another, which is what makes leaving the shop feel like
 going back in.
 

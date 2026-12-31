@@ -1,7 +1,9 @@
 class_name Arena
 extends Node2D
 
-# The clearing a run is fought in. Four worlds, five waves each.
+# The ground a run is fought on. Four worlds, five waves each, all the way down.
+# The floors are kept dark and dull on purpose: everything that can kill you, or
+# that you can kill, is the brightest thing on the screen.
 #
 # The floor is one shader over one quad. What makes it a place is what stands on
 # it: the far side of every wall is packed with trees, cliffs, drifts or lava,
@@ -20,34 +22,34 @@ const APRON := 640.0
 # the walls, tall ones behind, and `low` along the near side where tall things
 # would hide the fight.
 const BIOMES := [
-	{"name": "SUNNY MEADOW", "edge": 0,
-		"base": Color("93c866"), "patch_a": Color("8bc15e"), "patch_b": Color("9bce6e"),
-		"wall": Color("4a8440"), "rim": Color("6aa84f"), "shade": Color("76ab4e"),
-		"solid": [["tree", 20.0, 3], ["tree_b", 18.0, 2], ["rock", 42.0, 2], ["stump", 40.0, 2], ["bush", 0.0, 2]],
-		"loose": [["tuft", 7], ["flower", 3], ["flower_b", 2], ["pebble", 2], ["shroom", 1]],
-		"tall": ["tree", "tree_b", "tree", "tree_b", "bush"], "low": ["bush", "bush_b", "rock", "bush_b"],
-		"slime": Color("b6e36a"), "air": "leaf", "mote": Color("b9e07f"), "ink": Color("4a8440")},
-	{"name": "DUSTY CANYON", "edge": 1,
-		"base": Color("f3cd80"), "patch_a": Color("eec676"), "patch_b": Color("f7d48b"),
-		"wall": Color("c9694a"), "rim": Color("ee9a6b"), "shade": Color("dcab5b"),
-		"solid": [["cactus", 20.0, 4], ["cactus_b", 36.0, 2], ["rock_d", 42.0, 3], ["cliff_b", 58.0, 1]],
-		"loose": [["tuft_d", 6], ["pebble_d", 4], ["scrub", 3], ["skull", 1], ["bones", 1]],
+	{"name": "THE ROTWOOD", "edge": 0,
+		"base": Color("595c41"), "patch_a": Color("51543a"), "patch_b": Color("626549"),
+		"wall": Color("1f231a"), "rim": Color("363b28"), "shade": Color("3e412d"),
+		"solid": [["tree", 20.0, 3], ["tree_b", 18.0, 2], ["grave", 38.0, 3], ["rock", 42.0, 1], ["stump", 40.0, 2], ["pike", 12.0, 1], ["bush", 0.0, 1]],
+		"loose": [["tuft", 8], ["pebble", 3], ["shroom", 1], ["bones_w", 1]],
+		"tall": ["tree", "tree_b", "tree", "tree", "bush"], "low": ["bush", "bush_b", "grave", "bush_b"],
+		"slime": Color("a3cf4c"), "air": "leaf", "mote": Color("a8402f"), "ink": Color("1f231a")},
+	{"name": "THE BONEYARD", "edge": 1,
+		"base": Color("7d5743"), "patch_a": Color("734e3c"), "patch_b": Color("87604a"),
+		"wall": Color("2c1817"), "rim": Color("55302a"), "shade": Color("59392d"),
+		"solid": [["cactus", 20.0, 3], ["cactus_b", 36.0, 1], ["rock_d", 42.0, 3], ["cliff_b", 58.0, 1], ["pike", 12.0, 2]],
+		"loose": [["tuft_d", 5], ["pebble_d", 4], ["scrub", 3], ["skull", 1], ["bones", 2]],
 		"tall": ["cliff", "cliff_b", "cliff", "cliff"], "low": ["rock_d", "cliff_b", "cactus_b", "rock_d"],
-		"slime": Color("ff9a62"), "air": "dust", "mote": Color("fff0c8"), "ink": Color("ad5239")},
-	{"name": "FROSTY PINES", "edge": 2,
-		"base": Color("e3edf9"), "patch_a": Color("dae6f6"), "patch_b": Color("ecf3fd"),
-		"wall": Color("b9cce8"), "rim": Color("ffffff"), "shade": Color("bccee8"),
-		"solid": [["pine", 20.0, 4], ["pine_b", 18.0, 2], ["ice", 44.0, 2], ["rock_s", 42.0, 2], ["snowman", 34.0, 1]],
-		"loose": [["tuft_s", 5], ["pebble_s", 3], ["mound_b", 2]],
+		"slime": Color("f28a45"), "air": "dust", "mote": Color("c79a72"), "ink": Color("2c1817")},
+	{"name": "DEAD WINTER", "edge": 2,
+		"base": Color("566178"), "patch_a": Color("4e596f"), "patch_b": Color("5f6b82"),
+		"wall": Color("262e40"), "rim": Color("a3b1c6"), "shade": Color("3c475b"),
+		"solid": [["pine", 20.0, 4], ["pine_b", 18.0, 2], ["ice", 44.0, 2], ["rock_s", 42.0, 2], ["relic", 24.0, 2]],
+		"loose": [["tuft_s", 5], ["pebble_s", 3], ["mound_b", 1]],
 		"tall": ["pine", "pine_b", "mound", "pine"], "low": ["mound", "mound_b", "rock_s", "mound"],
-		"slime": Color("8ccbff"), "air": "snow", "mote": Color("ffffff"), "ink": Color("8fb0d8")},
-	{"name": "MOUNT GRUMBLE", "edge": 3,
-		"base": Color("9b7c80"), "patch_a": Color("94757a"), "patch_b": Color("a28286"),
-		"wall": Color("fb8140"), "rim": Color("ffb355"), "shade": Color("7c6067"),
-		"solid": [["spire_b", 50.0, 3], ["vent", 50.0, 2], ["snag", 18.0, 3], ["rock_v", 42.0, 3]],
+		"slime": Color("6fc3f2"), "air": "snow", "mote": Color("d5deea"), "ink": Color("262e40")},
+	{"name": "THE PIT", "edge": 3,
+		"base": Color("4d3c42"), "patch_a": Color("45353b"), "patch_b": Color("56444a"),
+		"wall": Color("d9461f"), "rim": Color("ff9a3a"), "shade": Color("33272c"),
+		"solid": [["spire_b", 50.0, 3], ["vent", 50.0, 2], ["snag", 18.0, 2], ["rock_v", 42.0, 2], ["pike", 12.0, 2]],
 		"loose": [["tuft_v", 4], ["pebble_v", 5], ["bones", 1], ["skull", 1]],
 		"tall": ["spire", "spire_b", "spire"], "low": ["rock_v", "spire_b", "rock_v"],
-		"slime": Color("ff7a6a"), "air": "ember", "mote": Color("ffb347"), "ink": Color("574450")},
+		"slime": Color("ff5a48"), "air": "ember", "mote": Color("ff9a3a"), "ink": Color("201519")},
 ]
 
 const PROP_SEED := 20260906
@@ -236,10 +238,10 @@ func plant_edge(def: Dictionary, rng: RandomNumberGenerator) -> void:
 				place(id, Vector2(edge + side * (out + wide * 0.62) + rng.randf_range(-10, 10), y + rng.randf_range(-16, 16)), rng.randf_range(0.86, 1.05), rng)
 			y += gap * 0.86
 
-const TALL := ["tree", "tree_b", "pine", "pine_b", "spire", "cactus", "cliff"]
-const SWAYS := ["tuft", "tuft_d", "tuft_s", "tuft_v", "flower", "flower_b"]
+const TALL := ["tree", "tree_b", "pine", "pine_b", "spire", "cactus", "cliff", "pike", "relic", "snag", "grave"]
+const SWAYS := ["tuft", "tuft_d", "tuft_s", "tuft_v"]
 const SHADOWS := {"tree": 74.0, "tree_b": 66.0, "pine": 60.0, "pine_b": 48.0, "bush": 66.0, "bush_b": 60.0, "rock": 62.0, "rock_d": 62.0, "rock_s": 62.0,
-	"rock_v": 62.0, "stump": 62.0, "cactus": 40.0, "cactus_b": 52.0, "cliff": 110.0, "cliff_b": 82.0, "ice": 62.0, "snowman": 60.0, "mound": 104.0, "mound_b": 64.0,
+	"rock_v": 62.0, "stump": 62.0, "cactus": 40.0, "cactus_b": 52.0, "cliff": 110.0, "cliff_b": 82.0, "ice": 62.0, "relic": 46.0, "grave": 56.0, "pike": 26.0, "mound": 104.0, "mound_b": 64.0,
 	"spire": 80.0, "spire_b": 68.0, "vent": 70.0, "snag": 34.0, "skull": 52.0}
 
 func place(id: String, at: Vector2, size: float, rng: RandomNumberGenerator, radius: float = 0.0) -> void:

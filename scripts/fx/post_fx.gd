@@ -10,6 +10,8 @@ var mat := ShaderMaterial.new()
 var hurt := 0.0
 var low := 0.0
 var dim := 0.0
+# How far the dark has come in from the corners.
+var murk := 0.0
 var dim_goal := 0.0
 
 func _ready() -> void:
@@ -29,7 +31,8 @@ func clear() -> void:
 func _process(delta: float) -> void:
 	hurt = move_toward(hurt, 0.0, delta * 2.6)
 	dim = lerpf(dim, dim_goal, 1.0 - exp(-delta * 14.0))
-	pane.visible = hurt > 0.0 or low > 0.0 or dim > 0.004
+	pane.visible = hurt > 0.0 or low > 0.0 or dim > 0.004 or murk > 0.0
 	mat.set_shader_parameter("hurt", hurt)
 	mat.set_shader_parameter("low", low)
 	mat.set_shader_parameter("dim", dim)
+	mat.set_shader_parameter("murk", murk)

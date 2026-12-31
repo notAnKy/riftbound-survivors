@@ -179,7 +179,8 @@ func _ready() -> void:
 # Combat and the menus get their own track; the shop counts as a menu, which
 # is what makes leaving it feel like going back in.
 func music_for_state() -> String:
-	return "combat" if state in ["playing", "level_up", "paused", "confirm_quit", "fork"] else "menu"
+	if not state in ["playing", "level_up", "paused", "confirm_quit", "fork"]: return "menu"
+	return "boss" if session.boss_alive() else "combat"
 
 func _process(delta: float) -> void:
 	audio.play_music(music_for_state())
@@ -212,6 +213,7 @@ func _process(delta: float) -> void:
 	ui.queue_redraw()
 	# Anything drawn over a live run darkens the world behind it.
 	post.dim_goal = {"level_up": 0.42, "fork": 0.42, "paused": 0.5, "confirm_quit": 0.5, "settings_pause": 0.5, "game_over": 0.55, "victory": 0.4}.get(state, 0.0)
+	post.murk = 0.0 if state in GameUI.STAGED else 0.58
 	audio.muffle(state in ["paused", "confirm_quit", "settings_pause", "level_up"], delta)
 
 # --- menu navigation ---------------------------------------------------------

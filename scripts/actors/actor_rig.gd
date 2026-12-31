@@ -29,7 +29,7 @@ static var _shadow: Texture2D = null
 static var _hurt: Texture2D = null
 static var _sleep: Texture2D = null
 # The colour of a shadow in this world. Set by the arena.
-static var shade := Color("76ab4e")
+static var shade := Color("3e412d")
 
 var body: Texture2D
 var face: Texture2D
@@ -196,10 +196,10 @@ func _draw() -> void:
 	# In the flipped space, looking left is still looking forward.
 	var slide := Vector2(gaze.x * signf(flip), gaze.y) * size * 0.026
 	if wince > 0.0 or asleep:
-		draw_texture_rect(_sleep if asleep else _hurt, Rect2(Vector2(-size * 0.5, top) + slide, Vector2(size, size)), false, tint)
+		draw_texture_rect(_sleep if asleep else _hurt, Rect2(Vector2(-size * 0.5, top) + slide, Vector2(size, size)), false)
 	else:
 		var shut := 1.0 - sin(blink * PI) * 0.9 if blink > 0.0 else 1.0
 		# Eyes sit a fifth of the way up the slime; that is where a blink closes.
 		var eye := -size * 0.165
-		draw_texture_rect(face, Rect2(-size * 0.5 + slide.x, eye + (top - eye) * shut + slide.y, size, size * shut), false, tint)
+		draw_texture_rect(face, Rect2(-size * 0.5 + slide.x, eye + (top - eye) * shut + slide.y, size, size * shut), false)
 	draw_set_transform(Vector2.ZERO)

@@ -2,14 +2,14 @@ class_name TitleStage
 extends Node2D
 
 # The place behind the menus. It is the same world as the game, made of the same
-# trees and the same slimes, seen from the edge of the clearing: a fire with
+# trees and the same slimes, on the last quiet night anybody gets: a fire with
 # everybody round it on the title, the camp you pick from, and the stretch of
 # road the market stall is parked on.
 
 const FIRE := Vector2(1370, 790)
 const HERO := Vector2(1370, 950)
 const HORIZON := 520.0
-const SKIES := [Color("bfe9ee"), Color("ffe2ad"), Color("cfe1f6"), Color("f0a184")]
+const SKIES := [Color("52272e"), Color("6b2f27"), Color("2c3448"), Color("3b1518")]
 # Round the fire, back to front.
 const SEATS := [Vector2(1150, 690), Vector2(1370, 640), Vector2(1590, 690), Vector2(1080, 835), Vector2(1660, 835)]
 const FOLK := 236.0
@@ -108,6 +108,7 @@ func plant(index: int) -> void:
 	back.queue_redraw()
 
 func dress(state: String, character: int, unlocked: Array, gun: String, biome: int) -> void:
+	if mode != state: back.queue_redraw()
 	mode = state
 	chosen = character
 	known = unlocked
@@ -145,7 +146,7 @@ func _process(delta: float) -> void:
 		if way.length() > 6.0: rig.position += stride * minf(1.0, delta * 5.0) * (rig.drive() if way.length() > 60.0 else 1.0)
 		var awake: bool = i in known
 		rig.asleep = not awake
-		rig.tint = Color.WHITE if awake else Color(0.62, 0.60, 0.70)
+		rig.tint = Color.WHITE if awake else Color(0.34, 0.31, 0.37)
 		if way.length() > 30.0:
 			rig.face_toward(way.x)
 			rig.look = Vector2.ZERO
@@ -196,10 +197,11 @@ func blob(at: Vector2, size: Vector2, fill: Color, ink: float = 0.0) -> void:
 	if ink > 0.0: back.draw_polyline(points, Paint.INK, ink, true)
 
 func cloud(at: Vector2, size: float) -> void:
+	var smoke: Color = SKIES[world].darkened(0.38)
 	for ink in [6.0, 0.0]:
 		for puff in [Vector2(-1.1, 0.12), Vector2(-0.35, -0.28), Vector2(0.5, -0.12), Vector2(1.15, 0.16)]:
-			back.draw_circle(at + puff * size, size * (0.5 if puff.x > -1.0 and puff.x < 1.0 else 0.34) + ink, Paint.INK if ink > 0.0 else Paint.WHITE, true, -1.0, true)
-		back.draw_rect(Rect2(at.x - size * 1.1, at.y - size * 0.16, size * 2.25, size * 0.62 + ink), Paint.INK if ink > 0.0 else Paint.WHITE)
+			back.draw_circle(at + puff * size, size * (0.5 if puff.x > -1.0 and puff.x < 1.0 else 0.34) + ink, Paint.INK if ink > 0.0 else smoke, true, -1.0, true)
+		back.draw_rect(Rect2(at.x - size * 1.1, at.y - size * 0.16, size * 2.25, size * 0.62 + ink), Paint.INK if ink > 0.0 else smoke)
 
 func draw_back() -> void:
 	if world < 0: return
@@ -207,17 +209,29 @@ func draw_back() -> void:
 	var sky: Color = SKIES[world]
 	back.draw_rect(Rect2(0, -40, 1920, 1200), sky)
 	back.draw_circle(Vector2(1500, 150), 82.0, Paint.INK, true, -1.0, true)
-	back.draw_circle(Vector2(1500, 150), 77.0, Color("ffd866"), true, -1.0, true)
+	back.draw_circle(Vector2(1500, 150), 77.0, Color("c93f2c"), true, -1.0, true)
+	for pit in [[Vector2(-26, -20), 17.0], [Vector2(24, 8), 23.0], [Vector2(-12, 36), 11.0], [Vector2(30, -36), 9.0]]:
+		back.draw_circle(Vector2(1500, 150) + pit[0], pit[1], Color("a02f24"), true, -1.0, true)
 	cloud(Vector2(1120, 130), 74.0)
 	cloud(Vector2(1610, 236), 50.0)
 	cloud(Vector2(150, 250), 60.0)
 	hill(470.0, 130.0, 310.0, 0.4, sky.lerp(def.patch_a, 0.45))
 	hill(500.0, 80.0, 220.0, 2.2, sky.lerp(def.patch_a, 0.75))
 	hill(HORIZON, 14.0, 160.0, 1.0, def.base)
-	blob(Vector2(1370, 850), Vector2(470, 190), def.patch_b)
+	# As far as the fire reaches.
+	if mode == "title":
+		blob(Vector2(1370, 850), Vector2(470, 190), def.base.lerp(Paint.ORANGE, 0.16))
+		blob(Vector2(1370, 850), Vector2(300, 118), def.base.lerp(Paint.ORANGE, 0.30))
+	crows()
 	blob(Vector2(480, 980), Vector2(420, 90), def.patch_a)
 	blob(Vector2(760, 640), Vector2(240, 40), def.patch_a)
 	blob(Vector2(1700, 640), Vector2(180, 34), def.patch_a)
+
+# They know how this ends.
+func crows() -> void:
+	for at in [Vector2(1250, 250), Vector2(1310, 286), Vector2(1180, 300), Vector2(430, 372), Vector2(500, 340)]:
+		var s := 15.0 + Cut.noise(int(at.x), 1) * 4.0
+		back.draw_polyline(PackedVector2Array([at + Vector2(-s * 1.6, -s * 0.5), at + Vector2(-s * 0.7, -s * 0.75), at, at + Vector2(s * 0.7, -s * 0.8), at + Vector2(s * 1.6, -s * 0.4)]), Paint.INK, 6.0, true)
 
 func draw_fire() -> void:
 	fire.draw_set_transform(Vector2(0, 26), 0.0, Vector2(1.0, 0.36))
@@ -249,8 +263,8 @@ func draw_fire() -> void:
 func stone(a: float) -> void:
 	var at := Vector2(cos(a) * 88.0, 24.0 + sin(a) * 32.0)
 	fire.draw_circle(at, 21.0, Paint.INK, true, -1.0, true)
-	fire.draw_circle(at, 16.0, Color("b9aeb8"), true, -1.0, true)
-	fire.draw_circle(at + Vector2(-4, -5), 6.0, Color("d8d0d6"), true, -1.0, true)
+	fire.draw_circle(at, 16.0, Color("6d6670"), true, -1.0, true)
+	fire.draw_circle(at + Vector2(-4, -5), 6.0, Color("8d8590"), true, -1.0, true)
 
 func flame(at: Vector2, wide: float, tall: float, beat: float, fill: Color, grow: float) -> void:
 	var points := PackedVector2Array()
@@ -276,7 +290,7 @@ func draw_stall() -> void:
 	for x in [span.x + 18.0, span.y - 46.0]: Cut.plank(stall, Rect2(x, 40, 28, 1060), Paint.WOOD_DARK, int(x), 0.0, 0.0, false)
 	# Boards at the back, so what is for sale has something to hang on.
 	for i in range(5):
-		Cut.plank(stall, Rect2(span.x + 34.0, 112.0 + float(i) * 104.0, wide - 68.0, 104.0), Color("a5693f") if i % 2 == 0 else Color("9c6239"), 5 + i, 0.0)
+		Cut.plank(stall, Rect2(span.x + 34.0, 112.0 + float(i) * 104.0, wide - 68.0, 104.0), Color("4a3428") if i % 2 == 0 else Color("443024"), 5 + i, 0.0)
 
 func draw_counter() -> void:
 	var span := stall_span()
@@ -285,4 +299,4 @@ func draw_counter() -> void:
 		Cut.plank(counter, Rect2(span.x - 4.0, 640, wide + 8.0, 30), Paint.WOOD_LIGHT, 3, 10.0)
 		Cut.plank(counter, Rect2(span.x + 10.0, 684, wide - 20.0, 410), Paint.WOOD, 8, 0.0)
 	else: Cut.plank(counter, Rect2(span.x + 10.0, 834, wide - 20.0, 260), Paint.WOOD, 8, 0.0)
-	Cut.awning(counter, Rect2(span.x - 12.0, -24, wide + 24.0, 118), Paint.RED, Paint.WHITE)
+	Cut.awning(counter, Rect2(span.x - 12.0, -24, wide + 24.0, 118), Color("8f2424"), Color("b8a888"))

@@ -445,7 +445,7 @@ func _draw() -> void:
 	var width := maxf(44.0, radius * 2.0)
 	var top := -rig.size * 0.42 - 10.0
 	draw_rect(Rect2(-width * 0.5 - 4.0, top - 4.0, width + 8.0, 15.0), Paint.INK)
-	draw_rect(Rect2(-width * 0.5, top, width, 7.0), Color("6d4a4f"))
+	draw_rect(Rect2(-width * 0.5, top, width, 7.0), Color("3a1a1c"))
 	draw_rect(Rect2(-width * 0.5, top, width * clampf(hp / max_hp, 0.0, 1.0), 7.0), Paint.YELLOW if is_elite else Paint.RED)
 
 # Where a charge is about to go: arrows painted along the exact strip it covers.
@@ -460,5 +460,5 @@ func draw_lane(foot: float) -> void:
 		var on := float(i) / float(steps) < ready
 		var arrow := PackedVector2Array([Vector2(x - 12, -radius * 0.6), Vector2(x + 12, 0), Vector2(x - 12, radius * 0.6)])
 		draw_polyline(arrow, Paint.INK, 14.0, true)
-		draw_polyline(arrow, Paint.RED if on else Paint.PAPER, 7.0, true)
+		draw_polyline(arrow, Paint.RED if on else Paint.WHITE, 7.0, true)
 	draw_set_transform(Vector2.ZERO)
