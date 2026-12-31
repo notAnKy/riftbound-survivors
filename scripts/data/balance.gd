@@ -158,6 +158,11 @@ const WAVE_CLEAR_HEAL_MISSING := 0.50
 # fraction of max HP -- going down has to cost something, or throwing yourself at
 # the crowd and waiting for the round to tick over is the safest play.
 const REVIVE_HP := 0.5
+# What a downed survivor is still paid of every coin their partner picks up. It
+# is on top of the partner's own, never out of it. With nothing at all, a wave
+# spent down earned under a fifth of what the partner made, in coins and in
+# levels both, and the gap never closed.
+const DOWNED_SHARE := 0.75
 # Enemy health per extra survivor. Two players put out far more than twice one
 # player's damage, because most of the sheet is per-weapon and they carry two
 # racks, so the crowd has to be tougher than a straight doubling of numbers.

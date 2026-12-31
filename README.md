@@ -94,6 +94,9 @@ Each player gets their own shop board, their own materials and their own
 level-up choices. Neither can drag the other out of a screen they are still
 using — both have to press NEXT WAVE.
 
+Go down and you are back next wave on half health, and until then you still get
+a share of every coin your partner picks up, at no cost to them.
+
 You only lose when **both** of you are down. If one survives the wave, the
 other comes back for the next one.
 
@@ -163,7 +166,7 @@ Built with **Godot 4.7**. No plugins, no external dependencies.
 ## For developers
 
 ```bash
-# the integration suite — 470 assertions against the real game
+# the integration suite — 476 assertions against the real game
 godot --headless --path . --script res://tests/integration_test.gd
 
 # or one slice of it, to run several side by side

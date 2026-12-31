@@ -46,6 +46,8 @@ var allowed_kinds: Array = []
 # back at the start of the next one, as long as somebody was still standing when
 # it ended. The run only ends when nobody is left.
 var downed := false
+# The part of a coin still owed from a partner's pickups while down.
+var share_owed := 0.0
 # Whether this seat has pressed NEXT WAVE. Both have to before the wave starts,
 # or one player would drag the other out of the shop mid-purchase.
 var ready := false

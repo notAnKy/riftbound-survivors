@@ -4,7 +4,7 @@ extends SceneTree
 # Run: godot --headless --script res://tests/integration_test.gd
 
 var failures := 0
-const EXPECTED_CHECKS := 470
+const EXPECTED_CHECKS := 476
 var checks := 0
 
 func _initialize() -> void:
@@ -65,6 +65,8 @@ const TESTS := [
 	"test_coop_movement",
 	"test_coop_down_and_revive",
 	"test_coop_separate_economies",
+	"test_coop_downed_share",
+	"test_coop_luck",
 	"test_coop_split_screen",
 	"test_weapon_rack_limit",
 	"test_multi_weapon_output",
@@ -1923,6 +1925,40 @@ func test_coop_separate_economies() -> void:
 	check("and closes once both have chosen (%s)" % game.state, game.state != "level_up")
 	check("each grant landed on its own sheet",
 		not s.seat(0).upgrade_totals.is_empty() and not s.seat(1).upgrade_totals.is_empty())
+	game.free()
+
+# One bad wave must not decide the next: whoever is down is still paid a cut of
+# what their partner picks up, and the partner loses nothing by it.
+func test_coop_downed_share() -> void:
+	var game = await coop_game()
+	var s = game.session
+	clear_field(s)
+	s.on_pickup_collected(1, Pickup.KIND_MATERIAL, s.seat(1))
+	check("nobody down, nobody else is paid (%d)" % s.seat(0).materials, s.seat(0).materials == 0)
+	s.seat(0).player.mercy = 0.0
+	s.seat(0).stats.set_stat("dodge", 0.0)
+	s.seat(0).player.hurt(1000000.0)
+	# One at a time, because most drops are worth 1 and the cut must not round away.
+	for _i in range(8): s.on_pickup_collected(1, Pickup.KIND_MATERIAL, s.seat(1))
+	var cut := int(8.0 * Balance.DOWNED_SHARE)
+	check("a downed player is paid a share (%d of 8)" % s.seat(0).materials,
+		cut > 0 and cut < 8 and s.seat(0).materials == cut)
+	check("in XP as well (%d)" % s.seat(0).xp, s.seat(0).xp == cut)
+	check("and it costs the partner nothing (%d)" % s.seat(1).materials, s.seat(1).materials == 9)
+	game.free()
+
+# Healing drops are there for either player, so either player's luck brings them.
+func test_coop_luck() -> void:
+	var game = await coop_game()
+	var s = game.session
+	for who in s.survivors: who.stats.set_stat("luck", 0.0)
+	var plain: float = s.bandage_odds()
+	s.seat(0).stats.set_stat("luck", 50.0)
+	var first: float = s.bandage_odds()
+	s.seat(0).stats.set_stat("luck", 0.0)
+	s.seat(1).stats.set_stat("luck", 50.0)
+	check("player two's luck brings healing drops (%.4f -> %.4f)" % [plain, s.bandage_odds()], s.bandage_odds() > plain)
+	check("exactly as much as player one's", is_equal_approx(s.bandage_odds(), first))
 	game.free()
 
 # The arena is shared; only the two screens that ask a player to choose are not.

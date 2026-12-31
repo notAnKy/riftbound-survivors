@@ -37,7 +37,8 @@ whoever holds it first is player one. Any two devices work: two controllers, or
 a controller and the keyboard. Each player picks their own survivor and starting
 weapon, and gets their own half of the market and level-up screens. The arena is
 shared. You only lose when both of you are down; if one survives the wave, the
-other comes back for the next one.
+other comes back for the next one. While you are down you still get a share of
+the coins your partner picks up.
 
 Settings
 --------

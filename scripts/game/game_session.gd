@@ -1305,13 +1305,18 @@ func on_enemy_died(at: Vector2, material_value: int, was_boss: bool, definition:
 	drop_pickup(at, coins_for(material_value), Pickup.KIND_MATERIAL)
 	# Luck nudges the bandage roll, so the stat is worth something outside the
 	# shop as well.
-	var bandage_odds: float = Balance.HEALTH_DROP_CHANCE * (1.0 + stats.get_stat("luck") / 200.0)
-	if rng.randf() < bandage_odds:
+	if rng.randf() < bandage_odds():
 		drop_pickup(at, Balance.HEALTH_DROP_AMOUNT, Pickup.KIND_HEALTH)
 	# A steady trickle as well, so a long clean wave still repays the player
 	# when no bandage happens to roll.
 	if kills % Balance.HEAL_EVERY_KILLS == 0:
 		for who in living(): who.player.heal(Balance.HEAL_ON_KILLS)
+
+# Everybody's luck counts: a drop on the ground is there for either player.
+func bandage_odds() -> float:
+	var luck := 0.0
+	for who in survivors: luck += who.stats.get_stat("luck")
+	return Balance.HEALTH_DROP_CHANCE * (1.0 + luck / 200.0)
 
 # Fractions are rolled for rather than rounded, so 1.4 coins is worth 1.4 coins.
 func coins_for(value: int) -> int:
@@ -1398,20 +1403,32 @@ func on_pickup_collected(value: int, kind: String = Pickup.KIND_MATERIAL, who: S
 			fx.heal(owner.player.position)
 		audio.play("heal")
 		return
-	owner.materials += value
-	owner.xp += value
-	owner.pocket_flash = 1.0
+	pay(owner, value)
+	# Anybody lying down still gets a cut, so one bad wave does not decide the
+	# next. Fractions are carried rather than lost: most drops are worth 1.
+	for partner in survivors:
+		if partner == owner or not partner.downed: continue
+		partner.share_owed += float(value) * Balance.DOWNED_SHARE
+		var whole := int(partner.share_owed)
+		partner.share_owed -= float(whole)
+		if whole > 0: pay(partner, whole)
 	# Each one in a run of pickups is a semitone up on the last.
 	pickup_streak = mini(pickup_streak + 1, 14)
 	pickup_clock = 0.7
 	audio.play("pickup", 0.0, 0.0, pow(2.0, float(pickup_streak - 1) / 12.0))
 	if is_instance_valid(owner.player): fx.pickup(owner.player.position + Vector2(0, -10), Paint.YELLOW)
+
+# Coins and the XP that comes with them, into one survivor's pocket.
+func pay(owner: Survivor, value: int) -> void:
+	owner.materials += value
+	owner.xp += value
+	owner.pocket_flash = 1.0
 	if owner.xp >= owner.xp_to_next:
 		owner.xp -= owner.xp_to_next
 		owner.level += 1
 		owner.xp_to_next = Balance.next_level_xp(owner.xp_to_next)
 		audio.play("level_up")
-		if is_instance_valid(owner.player): fx.level_up(owner.player.position)
+		if owner.alive(): fx.level_up(owner.player.position)
 		owner.upgrades = UpgradeCatalog.roll_choices(rng, round_number, owner.stats.get_stat("luck"))
 		level_up_requested.emit()
 
